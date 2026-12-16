@@ -1,3 +1,4 @@
+import { studioJobs } from './lib/studio-jobs.mjs';
 import { livePolicy, livePreview } from './lib/studio-live.mjs';
 import { formatReplies } from './lib/studio-markdown.mjs';
 import { landingGroups, previewOwner } from './lib/landings.mjs';
@@ -47,6 +48,7 @@ const save = (kind, record) => db.prepare('INSERT OR REPLACE INTO records VALUES
 const remove = (kind, id) => db.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind, id);
 const chats = studio(db);
 const operations = studioOps(db, process.env, fetch, releaseRevision);
+const jobs = studioJobs(db,operations,chats);
 const auth = authStore({ all, get, save, remove, db });
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS sso_identity ON records(json_extract(payload,'$.sso.issuer'),json_extract(payload,'$.sso.subject')) WHERE kind='user' AND json_extract(payload,'$.sso.subject') IS NOT NULL");
 const sso = ssoStore({ all, get, save, remove, db, auth });
@@ -139,8 +141,24 @@ const server = http.createServer(async (req, res) => {
       const type = operations.source(user);
       return json(res,{ ...chats.list(user.id), enabled:type !== 'missing', personal:type === 'personal' });
     }
+    if (path === '/api/studio/jobs') {
+      if (req.method === 'POST') return json(res,jobs.start(user,await body(req)),202);
+      if (req.method === 'GET') return json(res,{ job:jobs.status(user) });
+    }
+    const jobRoute = path.match(/^\/api\/studio\/jobs\/([a-f0-9-]+)(?:\/(draft|ack))?$/i);
+    if (jobRoute) {
+      const [, task, action] = jobRoute;
+      if (req.method === 'GET' && !action) return json(res,{ job:jobs.status(user,task) });
+      if (req.method === 'GET' && action === 'draft') return json(res,{ draft:jobs.draft(user,task) });
+      if (req.method === 'POST' && action === 'ack') {
+        await body(req);
+        jobs.acknowledge(user,task);
+        return json(res,{ ok:true });
+      }
+    }
     if (path === '/api/studio/cancel' && req.method === 'POST') {
-      return json(res,operations.cancel(user,(await body(req)).task));
+      const { task } = await body(req);
+      return json(res,jobs.cancel(user,task) ? { cancelled:true } : operations.cancel(user,task));
     }
     if (path === '/api/studio' && req.method === 'POST') {
       const controller = new AbortController();

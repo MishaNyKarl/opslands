@@ -173,3 +173,10 @@ main.resizing iframe{pointer-events:none}
 .reply :is(td,th){border:1px solid #dfe7e5;padding:6px 10px;min-width:6em;text-align:left}
 .reply th{background:#edf3f2}
 .reply hr{border:0;border-top:1px solid #dfe7e5}
+
+#jobStatus{display:flex;gap:12px;align-items:center;justify-content:space-between;width:min(800px,calc(100% - 28px));align-self:center;background:#e8f7f2;color:#125541;border-radius:12px;padding:12px 14px;font-size:13px}
+#jobNote{display:block;color:#42615b;margin-top:3px}
+#jobAction{flex:none;padding:6px 9px;background:white}
+#jobStatus.running #jobLabel:before{content:"";display:inline-block;width:10px;height:10px;border:2px solid #addecf;border-top-color:#096951;border-radius:50%;margin-right:7px;vertical-align:-2px;animation:job-spin 1s linear infinite}
+@keyframes job-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#jobStatus.running #jobLabel:before{animation:none}}

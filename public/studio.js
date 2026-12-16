@@ -20,7 +20,7 @@ async function request(path, data, signal) {
   if (response.status === 401) location.reload();
   if (!response.ok) {
     const details = await response.json().catch(() => ({}));
-    throw Error(details.error || 'Ошибка сервера ' + response.status);
+    throw Object.assign(Error(details.error || 'Ошибка сервера ' + response.status),{ status:response.status });
   }
   return response.headers.get('Content-Type').includes('application/zip') ? response.blob() : response.json();
 }
@@ -252,7 +252,7 @@ const units = new Intl.NumberFormat('ru-RU', { maximumFractionDigits:1 });
 
 function fileCard(file) {
   const card = element('div','','attachment');
-  const icon = element('span','ZIP','zip');
+  const icon = element('span',file.image ? 'Фото' : 'ZIP','zip');
   if (file.thumbnail) {
     const image = document.createElement('img');
     image.alt = '';
@@ -328,7 +328,7 @@ function addFiles(files) {
   if (issues.size) report(Error([...issues].join(' ')));
 }
 upload.onchange = () => {
-  if (!loading) addFiles(Array.from(upload.files));
+  if (!loading && !generation) addFiles(Array.from(upload.files));
   upload.value = '';
 };
 
@@ -336,7 +336,7 @@ const chatPanel = $('#chat');
 document.addEventListener('dragover', event => {
   if (!event.dataTransfer.types.includes('Files')) return;
   event.preventDefault();
-  const inside = !showingLandings && chatPanel.contains(event.target) && !loading;
+  const inside = !showingLandings && chatPanel.contains(event.target) && !loading && !generation;
   event.dataTransfer.dropEffect = inside ? 'copy' : 'none';
   chatPanel.classList.toggle('dragging',inside);
 });
@@ -347,7 +347,7 @@ document.addEventListener('drop',event => {
   chatPanel.classList.remove('dragging');
   if (!event.dataTransfer.types.includes('Files')) return;
   event.preventDefault();
-  if (showingLandings || loading || !chatPanel.contains(event.target)) return;
+  if (showingLandings || loading || generation || !chatPanel.contains(event.target)) return;
   addFiles(event.dataTransfer.files);
   $('textarea').focus();
 });
@@ -365,58 +365,182 @@ async function attachment(file) {
 }
 
 let generation = null;
-$('#stop').onclick = () => {
-  if (!generation) return;
-  const { task,controller } = generation;
-  controller.abort();
-  request('/api/studio/cancel',{ task }).catch(report);
-};
+const jobPath = task => '/api/studio/jobs/' + task;
 
 function generating(value) {
   $('#composer').classList.toggle('busy',value);
   for (const control of $('#composer').elements) control.disabled = value && control.id !== 'stop';
   $('#stop').hidden = !value;
   $('#send').hidden = value;
+  $('#jobStatus').hidden = !value;
+  $('#jobStatus').classList.toggle('running',value);
+  $('#jobAction').hidden = true;
+}
+
+function statusText(job) {
+  const purpose = { edit:'DeepSeek готовит ответ', read:'Читаю исходники', repair:'Уточняю место правки', continue:'Продолжаю правки' };
+  const labels = { queued:'Задача принята', validation:'Проверяю запрос', reference:'Разбираю вложения',
+    openrouter:purpose[job.purpose] || 'Запрашиваю модель', page:'Проверяю изменения', save:'Сохраняю результат' };
+  const seconds = Math.max(0,Math.floor((Date.now() - job.started)/1000));
+  return [labels[job.stage] || 'Обрабатываю задачу',job.batch && 'часть ' + job.batch,
+    job.call && 'запрос ' + job.call,Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0')].filter(Boolean).join(' · ');
+}
+
+function drawJob(job) {
+  $('#jobLabel').textContent = generation.stopping ? 'Останавливаю задачу…' : statusText(job);
+  $('#jobNote').textContent = 'Можно закрыть вкладку. Задача продолжится на сервере.';
+  const away = chat !== generation.origin;
+  if (!away && !generation.question?.isConnected && generation.pending) {
+    const { prompt,attachments } = generation.pending;
+    generation.question = userMessage(prompt,attachments);
+    $('#messages .intro')?.remove();
+    $('#messages').append(generation.question);
+    generation.question.scrollIntoView({ block:'nearest' });
+  }
+  $('#jobAction').hidden = !away;
+  $('#jobAction').textContent = 'К задаче';
+  $('#jobAction').onclick = () => switchChat(generation.origin,job.parent);
+}
+
+function decodeFiles(files) {
+  return files.map(file => {
+    const data = Uint8Array.fromBase64 ? Uint8Array.fromBase64(file.data) :
+      Uint8Array.from(atob(file.data),char => char.charCodeAt(0));
+    const type = file.zip ? 'application/zip' : /\.png$/i.test(file.name) ? 'image/png' :
+      /\.webp$/i.test(file.name) ? 'image/webp' : 'image/jpeg';
+    return new File([data],file.name,{ type });
+  });
+}
+
+async function openResult(job,local) {
+  if (loading || generation) return;
+  loading = true;
+  try {
+    const ok = job.state === 'ok';
+    const draft = ok ? null : local || (await request(jobPath(job.task) + '/draft')).draft;
+    const history = job.chat ? await request('/api/studio/' + job.chat + '/history') : { turns:[] };
+    const files = draft ? (draft.originals || decodeFiles(draft.files || [])) : [];
+    chat = job.chat;
+    turns = history.turns;
+    $('#composer').reset();
+    clearFiles();
+    render(ok ? job.version : job.parent);
+    if (draft) {
+      $('textarea').value = draft.prompt;
+      addFiles(files);
+    }
+    if (!ok) {
+      if (job.state === 'interrupted') report(Error('Сервер перезапущен. Проверьте черновик и отправьте его снова.'));
+      else if (job.error) report(Error(job.error));
+      if (!narrow.matches) $('textarea').focus();
+    }
+    $('#jobStatus').hidden = true;
+    $('#jobAction').onclick = null;
+    request(jobPath(job.task) + '/ack',{}).catch(report);
+    if (ok) sidebar().catch(report);
+  } catch (error) { report(error); }
+  finally { loading = false; }
+}
+
+function finish(job,current = generation) {
+  const { origin,local,question } = current;
+  generation = null;
+  question?.remove();
+  generating(false);
+  const ok = job.state === 'ok';
+  $('#jobStatus').hidden = false;
+  $('#jobLabel').textContent = ok ? 'Ответ готов' : job.state === 'cancelled' ? 'Задача отменена' : 'Задача остановлена';
+  $('#jobNote').textContent = ok ? 'Результат сохранён в чате.' : 'Можно отредактировать запрос и повторить.';
+  $('#jobAction').hidden = false;
+  $('#jobAction').textContent = ok ? 'Открыть' : 'Вернуть черновик';
+  $('#jobAction').onclick = () => openResult(job,local);
+  if (chat === origin && !current.defer) openResult(job,local);
+  else if (ok) sidebar().catch(report);
+}
+
+async function pollJob(current) {
+  if (generation !== current) return;
+  let delay = 1800;
+  try {
+    const { job } = await request(jobPath(current.task),null,AbortSignal.timeout(15000));
+    if (generation !== current) return;
+    if (!job) {
+      if (++current.misses < 3) throw Error('Жду подтверждения');
+      generation = null;
+      current.question?.remove();
+      generating(false);
+      report(Error('Сервер не подтвердил задачу. Проверьте историю перед повторной отправкой.'));
+      return;
+    }
+    current.misses = 0;
+    if (job.state !== 'running' && !loading) return finish(job);
+    drawJob(job);
+  } catch {
+    $('#jobLabel').textContent = 'Восстанавливаю связь…';
+    $('#jobNote').textContent = 'Проверю состояние задачи без повторной отправки.';
+    delay = 4500;
+  }
+  setTimeout(() => pollJob(current),delay);
+}
+
+$('#stop').onclick = async () => {
+  const current = generation;
+  if (!current || current.stopping) return;
+  current.stopping = true;
+  $('#jobLabel').textContent = 'Останавливаю задачу…';
+  if (!current.accepted) return;
+  try { await request('/api/studio/cancel',{ task:current.task }); }
+  catch (error) { current.stopping = false; report(error); }
+};
+
+function observe(current,job) {
+  generation = current;
+  current.accepted = true;
+  current.misses = 0;
+  generating(true);
+  if (job) drawJob(job);
+  if (current.stopping) {
+    current.stopping = false;
+    $('#stop').click();
+  }
+  pollJob(current);
 }
 
 $('#composer').onsubmit = async event => {
   event.preventDefault();
-  if (loading) return;
+  if (loading || generation) return;
   loading = true;
   $('#error').hidden = true;
   const prompt = $('textarea').value.trim() || (selectedFiles.length ? 'Изучи вложения и опиши их содержимое.' : '');
-  const parent = version;
-  const question = userMessage(prompt,selectedFiles);
-  const pending = element('p','DeepSeek готовит ответ…','pending');
-  $('#messages').append(question,pending);
-  pending.scrollIntoView({ block:'nearest' });
   const task = crypto.randomUUID();
-  const controller = new AbortController();
-  generation = { task,controller };
+  const question = userMessage(prompt,selectedFiles);
+  $('#jobAction').onclick = null;
+  const pending = { prompt,attachments:selectedFiles.map(item => ({ name:item.name,size:item.size,image:!item.zip })) };
+  const current = { task,origin:chat,question,pending,local:{ prompt,originals:selectedFiles.map(item => item.file) } };
+  generation = current;
   generating(true);
+  $('#jobLabel').textContent = 'Загружаю задачу…';
+  $('#jobNote').textContent = 'Дождитесь подтверждения перед закрытием вкладки.';
+  $('#messages').append(question);
+  question.scrollIntoView({ block:'nearest' });
+  const parent = version;
+  let submitted = false;
   try {
-    const files = await Promise.all(selectedFiles.map(item => attachment(item.file)));
-    controller.signal.throwIfAborted();
-    const result = await request('/api/studio',{ chat, parent, prompt, files, task },controller.signal);
-    generation = null;
-    $('#stop').hidden = true;
-    chat = result.chat;
-    turns = result.turns;
-    $('#composer').reset();
-    clearFiles();
-    const last = turns.at(-1);
-    render(last.ready ? last.id : last.sourceId || parent);
-    await sidebar();
+    const files = await Promise.all(current.local.originals.map(attachment));
+    if (current.stopping) throw Error('Отменено');
+    submitted = true;
+    const job = await request('/api/studio/jobs',{ chat,parent,prompt,files,task },AbortSignal.timeout(90000));
+    observe(current,job);
   } catch (error) {
-    question.remove();
-    pending.remove();
-    if (!controller.signal.aborted) report(error);
-  } finally {
-    generation = null;
-    generating(false);
-    loading = false;
-    if (main.dataset.view !== 'full' && !narrow.matches) $('textarea').focus();
-  }
+    if (submitted && (!error.status || error.status >= 500)) {
+      observe(current,null);
+    } else {
+      question.remove();
+      generation = null;
+      generating(false);
+      if (!current.stopping) report(error);
+    }
+  } finally { loading = false; }
 };
 $('textarea').onkeydown = event => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -469,7 +593,16 @@ try {
     else {
       const query = new URLSearchParams(location.search);
       const target = chats.find(item => item.chat === query.get('chat')) || chats[0];
-      await switchChat(query.has('new') ? null : target?.chat || null,query.get('version'));
+      const { job } = await request('/api/studio/jobs').catch(error => { report(error); return {}; });
+      const requested = query.has('chat') || query.has('new');
+      const id = job && !requested ? job.chat : query.has('new') ? null : target?.chat || null;
+      if (job && job.state !== 'running' && !requested) {
+        await openResult(job);
+      } else {
+        await switchChat(id,query.get('version') || (job?.chat === id ? job.version || job.parent : null));
+        if (job?.state === 'running') observe({ task:job.task,origin:job.chat,pending:job },job);
+        else if (job) finish(job,{ origin:job.chat,defer:true });
+      }
       if (query.has('chat') || query.has('new')) history.replaceState(null,'','/');
     }
   } else {
