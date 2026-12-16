@@ -30,7 +30,7 @@
       <button id="showPreview" aria-controls="canvas" hidden>Предпросмотр →</button>
     </header>
     <div id="landingFilters" hidden>
-      <input type="search" id="landingSearch" aria-label="Поиск лендинга" placeholder="Название или имя ZIP">
+      <input type="search" id="landingSearch" aria-label="Поиск лендинга" placeholder="Название или имя файла">
       <select id="buyer" aria-label="Баер" hidden><option value="">Все баеры</option></select>
     </div>
     <div id="messages" aria-live="polite"></div>
@@ -48,7 +48,7 @@
       </div>
       <textarea required maxlength="4000" rows="3" aria-label="Сообщение" placeholder="Задайте вопрос или опишите правку…"></textarea>
       <footer>
-        <label class="file"><input type="file" multiple accept=".zip,.png,.jpg,.jpeg,.webp">＋ ZIP и фото</label>
+        <label class="file"><input type="file" multiple accept=".zip,.html,.htm,.php,.png,.jpg,.jpeg,.webp">＋ Файлы</label>
         <button type="button" id="stop" hidden aria-label="Остановить генерацию" title="Остановить генерацию">■</button>
         <button class="primary" id="send">Отправить ↑</button>
       </footer>

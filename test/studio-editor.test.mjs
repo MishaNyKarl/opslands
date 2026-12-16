@@ -283,3 +283,55 @@ test('empty continuation retries against already edited files and saves only the
   assert.equal(decode(chats.version('owner',turns[0].id).workspace.files[path]),'<p>X X</p>');
   assert.equal(decode(chats.version('owner',turns[0].sourceId).workspace.files[path]),'<p>A B</p>');
 });
+
+test('loose HTML and PHP share a version, preserve attachment order and never count as photos', async () => {
+  const db = new DatabaseSync(':memory:');
+  const php = { name:'handler.PHP',data:encode('<?php echo 123;') };
+  const page = { name:'page.html',data:encode('<h1>Welcome</h1>') };
+  const files = [php,{ name:'cover.png',data:await image('red') },page];
+  const chats = studio(db,async (url,{ body }) => {
+    const input = JSON.parse(JSON.parse(body).messages.at(-1).content.at(-1).text);
+    assert.deepEqual(input.photos,[{ photo:1,name:'cover.png' }]);
+    assert.equal(input.workspace.entry,page.name);
+    assert.match(input.workspace.files.find(f => f.path === php.name).code,/echo 123/);
+    return answer({ reply:'Готово',edits:[{ op:'replace',path:php.name,find:'echo 123;',text:'echo 456;' }] });
+  },key);
+  const { chat } = await chats.send('owner',{ prompt:'Измени обработчик',files },'FAKE_KEY');
+  const [turn] = chats.history('owner',chat);
+  assert.deepEqual(turn.attachments.map(item => item.name),files.map(f => f.name));
+  assert.equal(turn.attachment.name,page.name);
+  const original = chats.version('owner',turn.sourceId);
+  assert.match(original.page.html,/Welcome/);
+  assert.equal(original.workspace.files[php.name],php.data);
+  const result = unzip(exportPage(chats.version('owner',turn.id)));
+  assert.match(decode(result[php.name]),/echo 456/);
+  assert.equal(result[page.name],page.data);
+});
+
+test('one PHP file, further uploads and malformed source files', async () => {
+  const db = new DatabaseSync(':memory:');
+  const chats = studio(db,async (url,{ body }) => {
+    const input = JSON.parse(JSON.parse(body).messages.at(-1).content.at(-1).text);
+    assert.equal(input.photoAttached,false);
+    return answer({ reply:'Изучил' });
+  },key);
+  const send = (files,chat) => chats.send('owner',{ prompt:'Изучи файлы',files,chat },'FAKE_KEY');
+  const php = { name:'lemon.php',data:encode('<?php echo "NOT_EXECUTED";') };
+  const { chat,turns } = await send([php]);
+  const first = chats.version('owner',turns[0].sourceId);
+  assert.equal(first.workspace.entry,php.name);
+  assert.doesNotMatch(first.page.html,/NOT_EXECUTED/);
+  const page = { name:'index.htm',data:encode('<h1>Hello</h1>') };
+  const next = await send([page],chat);
+  const second = chats.version('owner',next.turns.at(-1).sourceId);
+  assert.equal(second.workspace.entry,page.name);
+  assert.equal(second.workspace.files[php.name],php.data);
+  assert.equal(first.workspace.files[page.name],undefined);
+  await assert.rejects(send([page,page]),/повторяется/);
+  await assert.rejects(send([{ ...php,name:'../lemon.php' }]),/без пути/);
+  await assert.rejects(send([{ ...php,data:encode(Buffer.from([0,255])) }]),/UTF-8/);
+  const archive = { name:'archive.zip',zip:true,data:encode(zip({ 'site/index.htm':page.data })) };
+  await assert.rejects(send([archive,page]),/повторяется/);
+  const mixed = await send([php,archive]);
+  assert.equal(chats.version('owner',mixed.turns[0].sourceId).workspace.files['site/lemon.php'],php.data);
+});

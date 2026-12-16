@@ -248,7 +248,7 @@ function render(selected) {
   $('#versions').replaceChildren();
   if (!turns.length) {
     const intro = element('div', '', 'intro');
-    intro.append(element('h2','Что сделаем с лендингом?'), element('p','Прикрепите ZIP и фото вместе или по очереди. Укажите, куда вставить каждое фото.'),
+    intro.append(element('h2','Что сделаем с лендингом?'), element('p','Прикрепите ZIP, HTML, PHP или фото. Можно выбрать несколько файлов или перетащить их в чат.'),
       element('small','Код и изображения передаются в OpenRouter. Удалите ключи и персональные данные перед загрузкой.'));
     messages.append(intro);
   }
@@ -301,7 +301,8 @@ const units = new Intl.NumberFormat('ru-RU', { maximumFractionDigits:1 });
 
 function fileCard(file) {
   const card = element('div','','attachment');
-  const icon = element('span',file.image ? 'Фото' : 'ZIP','zip');
+  const type = file.type || file.name?.match(/\.(php|html?)$/i)?.[1].toUpperCase();
+  const icon = element('span',file.thumbnail || file.image ? 'Фото' : type || 'ZIP','zip');
   if (file.thumbnail) {
     const image = document.createElement('img');
     image.alt = '';
@@ -334,6 +335,13 @@ function refreshFiles() {
   $('#baseChoice').hidden = $('#versions').options.length < 2 || selectedFiles.some(item => item.zip);
   const total = selectedFiles.reduce((sum,item) => sum + item.size,0);
   $('#fileCount').textContent = 'Файлов ' + selectedFiles.length + ' · ' + units.format(total / 1048576) + ' из 20 МБ';
+  const hasCode = selectedFiles.some(item => !item.zip && !item.thumbnail);
+  if (selectedFiles.some(item => /\.php$/i.test(item.name))) {
+    list.append(element('small','В предпросмотре видна только разметка. PHP-код доступен для анализа и правок.'));
+  }
+  if (hasCode && turns.some(turn => turn.sourceId) && !selectedFiles.some(item => item.zip)) {
+    list.append(element('small','Файлы добавятся к выбранной версии. Одноимённые файлы заменятся в новой версии.'));
+  }
   for (const item of selectedFiles) {
     const card = fileCard(item);
     const remove = element('button','×','removeFile');
@@ -361,14 +369,19 @@ function addFiles(files) {
   const issues = new Set();
   for (const file of files) {
     const zip = /\.zip$/i.test(file.name);
-    if (!/\.(zip|png|jpe?g|webp)$/i.test(file.name) || !file.size) {
-      issues.add('Выберите непустые ZIP, PNG, JPEG или WebP.');
+    const code = /\.(php|html?)$/i.test(file.name);
+    if (!/\.(zip|php|html?|png|jpe?g|webp)$/i.test(file.name) || !file.size) {
+      issues.add('Выберите непустые ZIP, HTML, PHP, PNG, JPEG или WebP.');
+    } else if (code && file.size > 1500000) {
+      issues.add('Размер одного HTML или PHP до 1,5 МБ.');
+    } else if (code && selectedFiles.some(item => item.name === file.name)) {
+      issues.add('Файл с этим именем уже прикреплён. Чтобы заменить его, удалите предыдущий.');
     } else if (zip && selectedFiles.some(item => item.zip)) {
       issues.add('Второй ZIP отправьте отдельным сообщением. Первый остался во вложениях.');
     } else if (selectedFiles.length >= 10 || selectedFiles.reduce((n,item) => n + item.size,file.size) > 20 * 1048576) {
       issues.add('Часть файлов не добавлена. Лимит сообщения — 10 файлов и 20 МБ суммарно.');
     } else {
-      selectedFiles.push({ file,zip,name:file.name,size:file.size,thumbnail:zip ? null : URL.createObjectURL(file) });
+      selectedFiles.push({ file,zip,name:file.name,size:file.size,thumbnail:zip || code ? null : URL.createObjectURL(file) });
     }
   }
   refreshFiles();
@@ -456,7 +469,7 @@ function decodeFiles(files) {
   return files.map(file => {
     const data = Uint8Array.fromBase64 ? Uint8Array.fromBase64(file.data) :
       Uint8Array.from(atob(file.data),char => char.charCodeAt(0));
-    const type = file.zip ? 'application/zip' : /\.png$/i.test(file.name) ? 'image/png' :
+    const type = file.zip ? 'application/zip' : /\.(php|html?)$/i.test(file.name) ? 'text/plain' : /\.png$/i.test(file.name) ? 'image/png' :
       /\.webp$/i.test(file.name) ? 'image/webp' : 'image/jpeg';
     return new File([data],file.name,{ type });
   });
@@ -571,7 +584,7 @@ $('#composer').onsubmit = async event => {
   const task = crypto.randomUUID();
   const question = userMessage(prompt,selectedFiles);
   $('#jobAction').onclick = null;
-  const pending = { prompt,attachments:selectedFiles.map(item => ({ name:item.name,size:item.size,image:!item.zip })) };
+  const pending = { prompt,attachments:selectedFiles.map(item => ({ name:item.name,size:item.size,image:!!item.thumbnail })) };
   const current = { task,origin:chat,question,pending,local:{ prompt,parent:$('#editBase').value,originals:selectedFiles.map(item => item.file) } };
   generation = current;
   generating(true);
@@ -611,7 +624,7 @@ async function openPreparation(command = false,number) {
   const options = Array.from($('#versions').options);
   const parent = $('#editBase').value || options[0]?.value;
   const item = number ? options[options.length - Number(number)] : options.find(option => option.value === parent);
-  if (!item) return report(Error(number ? 'Такой версии нет.' : 'Сначала создайте ленд или загрузите ZIP.'));
+  if (!item) return report(Error(number ? 'Такой версии нет.' : 'Сначала создайте ленд или загрузите ZIP, HTML или PHP.'));
   const draft = { chat,parent:item.value,command };
   preparation = draft;
   $('#error').hidden = true;

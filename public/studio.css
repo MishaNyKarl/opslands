@@ -66,7 +66,7 @@ dialog input{display:block;width:100%;padding:12px;border:1px solid #bac9c6;bord
 
 #chat{position:relative}
 #chat.dragging::after{
-  content:"Отпустите ZIP и фото";
+  content:"Отпустите файлы";
   position:absolute;inset:10px;display:grid;place-items:center;
   border:2px dashed #128669;border-radius:16px;background:#edfff8f2;
   color:#096951;font-weight:700;pointer-events:none;z-index:1
