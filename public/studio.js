@@ -254,7 +254,7 @@ function render(selected) {
   }
   renderTurns(messages,turns,false);
   const options = Array.from($('#versions').options);
-  $('#editBase').replaceChildren(new Option('Последнюю · версия ' + numbers.size,''),
+  $('#editBase').replaceChildren(new Option(options.length ? 'Последнюю · версия ' + options.length : 'Последнюю',''),
     ...options.slice(1).map(option => new Option(option.text,option.value)));
   $('#baseChoice').hidden = options.length < 2;
   preview(selected || options[0]?.value || '');

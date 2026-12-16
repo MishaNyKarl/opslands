@@ -27,3 +27,34 @@ test('studio starts without a preview and exposes its controls in the appropriat
   assert.equal(elements.get('expandPreview').attrs['aria-pressed'],'false');
   assert.equal(elements.get('divider').attrs.role,'separator');
 });
+
+test('opening a new or existing chat selects the latest revision independently of preview', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const source = readFileSync(new URL('../public/studio.js',import.meta.url),'utf8');
+  const render = source.slice(source.indexOf('function renderTurns('),source.indexOf('async function switchChat('));
+  const element = () => ({ append() {},dataset:{},children:[],
+    replaceChildren(...items) { this.options = items; },
+    prepend(item) { this.options.unshift(item); }
+  });
+  const nodes = new Map();
+  const $ = selector => {
+    if (!nodes.has(selector)) nodes.set(selector,element());
+    return nodes.get(selector);
+  };
+  let previewed;
+  const context = { $,element,userMessage:element,isAdmin:false,turns:[],chat:null,
+    preview:id => { previewed = id; },Option:class { constructor(text,value) { Object.assign(this,{ text,value }); } }
+  };
+  runInNewContext(render + '\nrender();',context);
+  assert.equal(previewed,'');
+  assert.equal($('#baseChoice').hidden,true);
+  context.turns.push({ sourceId:'original',ready:true,id:'edited',prompt:'Правка',reply:'Готово' });
+  runInNewContext("render('original')",context);
+  assert.equal(previewed,'original');
+  assert.equal($('#baseChoice').hidden,false);
+  assert.equal($('#editBase').options[0].value,'');
+  assert.match($('#editBase').options[0].text,/версия 2/);
+  assert.equal($('#editBase').options[1].value,'original');
+  runInNewContext('render()',context);
+  assert.equal(previewed,'edited');
+});
