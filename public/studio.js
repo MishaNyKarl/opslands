@@ -11,9 +11,9 @@ function report(error) {
 }
 $('#error').onclick = () => $('#error').hidden = true;
 
-async function request(path, data) {
+async function request(path, data, signal) {
   const response = await fetch(path, data ? {
-    method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(data)
+    method:'POST', signal, headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(data)
   } : {});
   if (response.status === 401) location.reload();
   if (!response.ok) {
@@ -94,7 +94,7 @@ async function switchChat(id) {
 async function sidebar() {
   const result = await request('/api/studio');
   $('#model').textContent = result.personal || result.enabled ? result.model.split('/').pop() + ' ⚙' : 'Подключить OpenRouter';
-  $('#keyStatus').textContent = result.personal ? 'Выбран личный ключ' : result.enabled ? 'Используется ключ сервера' : 'Ключ ещё не задан';
+  $('#keyStatus').textContent = result.personal ? 'Выбран личный ключ' : result.enabled ? 'Используется общий ключ' : 'Ключ ещё не задан';
   $('#forget').hidden = !result.personal;
   $('nav').replaceChildren();
   for (const item of result.chats) {
@@ -194,6 +194,21 @@ async function attachment(file) {
   return { data, name:file.name, zip:/\.zip$/i.test(file.name) };
 }
 
+let generation = null;
+$('#stop').onclick = () => {
+  if (!generation) return;
+  const { task,controller } = generation;
+  controller.abort();
+  request('/api/studio/cancel',{ task }).catch(report);
+};
+
+function generating(value) {
+  $('#composer').classList.toggle('busy',value);
+  for (const control of $('#composer').elements) control.disabled = value && control.id !== 'stop';
+  $('#stop').hidden = !value;
+  $('#send').hidden = value;
+}
+
 $('#composer').onsubmit = async event => {
   event.preventDefault();
   if (loading) return;
@@ -205,10 +220,16 @@ $('#composer').onsubmit = async event => {
   const pending = element('p','DeepSeek готовит ответ…','pending');
   $('#messages').append(question,pending);
   pending.scrollIntoView({ block:'nearest' });
-  for (const control of $('#composer').elements) control.disabled = true;
+  const task = crypto.randomUUID();
+  const controller = new AbortController();
+  generation = { task,controller };
+  generating(true);
   try {
     const file = await attachment(selectedFile?.file);
-    const result = await request('/api/studio',{ chat, parent, prompt, file });
+    controller.signal.throwIfAborted();
+    const result = await request('/api/studio',{ chat, parent, prompt, file, task },controller.signal);
+    generation = null;
+    $('#stop').hidden = true;
     chat = result.chat;
     turns = result.turns;
     $('#composer').reset();
@@ -219,9 +240,10 @@ $('#composer').onsubmit = async event => {
   } catch (error) {
     question.remove();
     pending.remove();
-    report(error);
+    if (!controller.signal.aborted) report(error);
   } finally {
-    for (const control of $('#composer').elements) control.disabled = false;
+    generation = null;
+    generating(false);
     loading = false;
     $('textarea').focus();
   }
@@ -270,6 +292,7 @@ try {
   const auth = await request('/api/auth/me');
   if (auth.user) {
     $('main').hidden = false;
+    $('#journalButton').hidden = auth.user.role !== 'admin';
     const chats = await sidebar();
     await switchChat(chats[0]?.chat || null);
   } else {
@@ -305,3 +328,98 @@ async function downloadZip(id,offer) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href),30000);
 }
+
+const keyTypes = { shared:'Общий', server:'Общий из окружения', missing:'Не задан', personal:'Личный' };
+const actions = { chat:'Чат', check:'Проверка', replace:'Замена', remove:'Удаление' };
+const stages = {
+  settings:'Настройки', verify:'Проверка ключа', key_save:'Сохранение ключа',
+  validation:'Проверка запроса', reference:'Разбор файла', openrouter:'OpenRouter',
+  response:'Разбор ответа', page:'Проверка страницы', save:'Сохранение версии'
+};
+const statuses = { ok:'Успех', cancelled:'Отменено', running:'В работе', error:'Ошибка', interrupted:'Прервано' };
+let events = [];
+function showEvents() {
+  const body = $('#journal tbody');
+  body.replaceChildren();
+  const search = $('#filter').value.toLowerCase().trim();
+  for (const event of events) {
+    if ($('#errorsOnly').checked && !['error','interrupted'].includes(event.status)) continue;
+    const row = element('tr','',event.status);
+    const code = event.providerCode || event.http;
+    const summary = [
+      new Date(event.started).toLocaleString('ru-RU'),event.user,actions[event.operation],
+      keyTypes[event.type],statuses[event.status] + (code ? ' · ' + code : '')
+    ];
+    for (const value of summary) row.append(element('td',value));
+    const details = element('details');
+    const duration = event.duration == null ? '' : ' · ' + event.duration + ' мс';
+    details.append(element('summary',event.id.slice(0,8) + ' · ' + stages[event.stage] + duration));
+    const fields = {
+      'ID запроса':event.id,'ID пользователя':event.owner,'Чат':event.chat,'Ответ':event.turn,
+      'Этап':stages[event.stage],'Причина':event.reason,'Модель':event.model,
+      'HTTP':event.http,'Код OpenRouter':event.providerCode,'ID OpenRouter':event.generation,
+      'Завершение':event.finish,'Токены':event.tokens,'Вложение':event.file && event.file + ' · ' + event.bytes + ' Б',
+      'Ревизия':event.revision
+    };
+    for (const [label,value] of Object.entries(fields)) {
+      if (value) details.append(element('div',label + ' — ' + value));
+    }
+    const cell = element('td');
+    cell.append(details);
+    row.append(cell);
+    if (row.textContent.toLowerCase().includes(search)) body.append(row);
+  }
+  if (!body.children.length) {
+    const row = element('tr');
+    const cell = element('td','Записей нет');
+    cell.colSpan = 6;
+    row.append(cell);
+    body.append(row);
+  }
+}
+
+async function refreshJournal() {
+  const result = await request('/api/studio/journal');
+  $('#commonState').textContent = keyTypes[result.common] + ' · для всех, кто не подключил личный ключ';
+  $('#checkCommon').disabled = result.common === 'missing';
+  events = result.events;
+  showEvents();
+}
+
+$('#journalButton').onclick = async () => {
+  try {
+    await refreshJournal();
+    $('#journal').showModal();
+  } catch (error) { report(error); }
+};
+$('#journal').onclose = () => {
+  $('#commonForm').reset();
+  $('#commonResult').textContent = '';
+  events = [];
+  $('#journal tbody').replaceChildren();
+};
+$('#closeJournal').onclick = () => $('#journal').close();
+$('#filter').oninput = showEvents;
+$('#errorsOnly').onchange = showEvents;
+$('#refresh').onclick = () => refreshJournal().catch(error => $('#commonResult').textContent = error.message);
+async function commonKey(data) {
+  const form = $('#commonForm');
+  form.reset();
+  for (const control of form.elements) control.disabled = true;
+  $('#commonResult').textContent = 'Проверяем ключ…';
+  try {
+    await request('/api/studio/journal',data);
+    $('#commonResult').textContent = data.check ? 'OpenRouter принял ключ' : 'Общий ключ сохранён';
+    await sidebar();
+  } catch (error) {
+    $('#commonResult').textContent = error.message;
+  } finally {
+    for (const control of form.elements) control.disabled = false;
+    $('#refresh').click();
+  }
+}
+$('#commonForm').onsubmit = event => {
+  event.preventDefault();
+  commonKey({ key:$('#commonForm input').value });
+};
+$('#checkCommon').onclick = () => commonKey({ check:true });

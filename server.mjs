@@ -1,3 +1,4 @@
+import { studioOps } from './lib/studio-ops.mjs';
 import { studio, renderPage, exportPage } from './lib/studio.mjs';
 import http from 'node:http';
 import { readFileSync, mkdirSync } from 'node:fs';
@@ -32,11 +33,7 @@ const get = (kind, id) => { const row = db.prepare('SELECT payload FROM records 
 const save = (kind, record) => db.prepare('INSERT OR REPLACE INTO records VALUES (?,?,?)').run(kind, record.id, JSON.stringify(record));
 const remove = (kind, id) => db.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind, id);
 const chats = studio(db);
-const sessionKeys = new Map();
-function forgetKey(session) {
-  clearTimeout(sessionKeys.get(session.id)?.timer);
-  sessionKeys.delete(session.id);
-}
+const operations = studioOps(db, process.env, fetch, releaseRevision);
 const auth = authStore({ all, get, save, remove, db });
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS sso_identity ON records(json_extract(payload,'$.sso.issuer'),json_extract(payload,'$.sso.subject')) WHERE kind='user' AND json_extract(payload,'$.sso.subject') IS NOT NULL");
 const sso = ssoStore({ all, get, save, remove, db, auth });
@@ -112,28 +109,33 @@ const server = http.createServer(async (req, res) => {
       catch { res.writeHead(302, { Location: '/?opsvault=error', 'Cache-Control': 'no-store' }); }
       return res.end();
     }
-    if (user && (path.startsWith('/preview/') || path.startsWith('/api/') && path !== '/api/auth/logout')) { await sso.authorize(user, req, req.method !== 'GET'); req.opsUser = user; }
+    if (user && (path.startsWith('/preview/') || path.startsWith('/api/') && path !== '/api/auth/logout')) { await sso.authorize(user, req, req.method !== 'GET' || path === '/api/studio/journal'); req.opsUser = user; }
     if (path === '/api/auth/me' && req.method === 'GET') return json(res, { user: user ? { ...publicUser(user), sessionMode: req.opsSession.mode } : null, needsSetup: false, ssoEnabled: sso.enabled(), ssoJitEnabled: sso.jitEnabled(), revision: releaseRevision });
-    if (path === '/auth/opsvault/logout' && req.method === 'POST') { if (!user) return json(res, { error: 'Войдите в аккаунт' }, 401); await body(req); forgetKey(req.opsSession); await sso.globalLogout(req, res, user); return json(res, { ok: true }); }
+    if (path === '/auth/opsvault/logout' && req.method === 'POST') { if (!user) return json(res, { error: 'Войдите в аккаунт' }, 401); await body(req); await sso.globalLogout(req, res, user); return json(res, { ok: true }); }
     if ((path.startsWith('/api/') || path.startsWith('/preview/')) && !user) return json(res, { error: 'Войдите в учетную запись' }, 401);
-    if (path === '/api/auth/logout' && req.method === 'POST') { forgetKey(req.opsSession); auth.logout(req, res); return json(res, { ok: true }); }
+    if (path === '/api/auth/logout' && req.method === 'POST') { auth.logout(req, res); return json(res, { ok: true }); }
+    if (path === '/api/studio/journal') {
+      requireAdmin(user);
+      if (req.method === 'GET') return json(res,operations.journal(user));
+      if (req.method === 'POST') return json(res,await operations.changeKey(user,await body(req),true));
+    }
     if (path === '/api/studio/key' && req.method === 'POST') {
-      const { key } = await body(req);
-      const session = req.opsSession;
-      if (key !== '' && (typeof key !== 'string' || !/^sk-or-[a-zA-Z0-9_-]{20,256}$/.test(key))) {
-        throw Error('Проверьте формат ключа OpenRouter');
-      }
-      forgetKey(session);
-      if (key) {
-        const timer = setTimeout(() => sessionKeys.delete(session.id), 8 * 3600000).unref();
-        sessionKeys.set(session.id, { key, timer });
-      }
-      return json(res, { ok:true });
+      return json(res,await operations.changeKey(user,await body(req)));
     }
     if (path === '/api/studio' && req.method === 'GET') {
-      return json(res, { ...chats.list(user.id), personal:sessionKeys.has(req.opsSession.id) });
+      const type = operations.source(user);
+      return json(res,{ ...chats.list(user.id), enabled:type !== 'missing', personal:type === 'personal' });
     }
-    if (path === '/api/studio' && req.method === 'POST') return json(res, await chats.send(user.id, await body(req), sessionKeys.get(req.opsSession.id)?.key), 201);
+    if (path === '/api/studio/cancel' && req.method === 'POST') {
+      return json(res,operations.cancel(user,(await body(req)).task));
+    }
+    if (path === '/api/studio' && req.method === 'POST') {
+      const controller = new AbortController();
+      if (res.destroyed) return;
+      res.once('close', () => { if (!res.writableEnded) controller.abort(); });
+      const result = await operations.generate(user,await body(req),chats,controller.signal);
+      return json(res,result,201);
+    }
     const studioRoute = path.match(/^\/api\/studio\/([a-f0-9-]+)\/(history|preview|zip)$/);
     if (studioRoute) {
       const [, id, action] = studioRoute;

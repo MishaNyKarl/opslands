@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { randomBytes } from 'node:crypto';
+import { studioOps } from '../lib/studio-ops.mjs';
+import { studio } from '../lib/studio.mjs';
+
+const admin = { id:'admin', name:'Admin', role:'admin' };
+const member = { id:'buyer', name:'Buyer', role:'member' };
+const fakeKey = () => 'sk-or-' + randomBytes(24).toString('hex');
+const signal = () => new AbortController().signal;
+
+test('only admins manage shared credentials, personal overrides survive restarts, errors are sanitized', async () => {
+  const db = new DatabaseSync(':memory:');
+  const env = { SSO_ENCRYPTION_KEY:randomBytes(32).toString('base64url'), OPENROUTER_API_KEY:fakeKey() };
+  const shared = fakeKey(), personal = fakeKey(), invalid = fakeKey();
+  const verify = async (url,options) => options.headers.Authorization.endsWith(invalid)
+    ? new Response('',{ status:401 }) : Response.json({ data:{} });
+  const ops = studioOps(db,env,verify);
+  assert.throws(() => ops.journal(member),{ status:403 });
+  await assert.rejects(ops.changeKey(member,{ key:shared },true),{ status:403 });
+  assert.equal(ops.source(member),'server');
+  await ops.changeKey(admin,{ key:shared },true);
+  await assert.rejects(ops.changeKey(admin,{ key:invalid },true),/401/);
+  assert.equal(ops.source(member),'shared');
+  await ops.changeKey(member,{ key:personal });
+  const restored = studioOps(db,env,verify);
+  assert.equal(restored.source(member),'personal');
+  const used = [];
+  const chats = studio(db,async (url,options) => {
+    used.push(options.headers.Authorization);
+    return Response.json({ error:{ message:invalid } },{ status:401 });
+  });
+  const send = () => restored.generate(member,{ prompt:'PRIVATE_MESSAGE' },chats,signal());
+  await assert.rejects(send(),/Личный ключ/);
+  await restored.changeKey(member,{ key:'' });
+  await assert.rejects(send(),/Общий ключ/);
+  assert.deepEqual(used,['Bearer ' + personal,'Bearer ' + shared]);
+  const log = restored.journal(admin);
+  assert.ok(log.events.some(event => event.http === 401 && event.type === 'shared' && event.operation === 'chat'));
+  const storage = JSON.stringify([log,db.prepare('SELECT * FROM studio_keys').all()]);
+  for (const secret of [shared,personal,invalid,'PRIVATE_MESSAGE']) assert.ok(!storage.includes(secret));
+  db.close();
+});
+
+test('stop aborts the matching upstream request and leaves history intact', async () => {
+  const db = new DatabaseSync(':memory:');
+  const ops = studioOps(db,{ OPENROUTER_API_KEY:fakeKey() });
+  const ready = Promise.withResolvers();
+  const chats = studio(db,async (url,{ signal }) => {
+    ready.resolve();
+    return new Promise((resolve,reject) => signal.addEventListener('abort',() => reject(signal.reason)));
+  });
+  const result = ops.generate(member,{ prompt:'Создать страницу', task:'one' },chats,signal());
+  await ready.promise;
+  assert.equal(ops.cancel(admin,'one').cancelled,false);
+  assert.equal(ops.cancel(member,'other').cancelled,false);
+  assert.equal(ops.cancel(member,'one').cancelled,true);
+  await assert.rejects(result,/отменён/);
+  assert.deepEqual(chats.list(member.id).chats,[]);
+  assert.equal(ops.journal(admin).events[0].status,'cancelled');
+  db.close();
+});

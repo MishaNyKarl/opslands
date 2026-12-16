@@ -80,3 +80,27 @@ dialog input{display:block;width:100%;padding:12px;border:1px solid #bac9c6;bord
 .fileInfo{min-width:0;font-size:13px}
 .fileInfo strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .user .attachment{margin-bottom:10px;border-bottom:1px solid #dce4e4;padding-bottom:10px}
+#journalButton{text-align:left;font-size:13px;white-space:nowrap}
+#composer.busy,#composer.busy textarea{background:#edf0f1;color:#70797c}
+#composer.busy{border-color:#d6dcde;box-shadow:none}
+#composer.busy .file,#composer.busy #clear{opacity:.55;pointer-events:none}
+#stop{margin-left:auto;background:#12272a;color:white;border-radius:50%;width:42px;height:42px;padding:0;font:20px/1 system-ui}
+#stop:hover{background:#096951}
+#journal{width:min(1160px,96vw);max-height:92dvh;padding:20px}
+#journal header{padding:0 0 12px;min-height:0}
+#journal h2{margin:0}
+#closeJournal{font-size:22px}
+#commonForm{padding:16px;background:#f2f6f5;margin:16px 0;border-radius:12px}
+#journal footer{justify-content:flex-start;gap:12px}
+#journal input{width:auto;margin:0;max-width:100%}
+#journal input[type=password]{flex:1;min-width:175px}
+#journal label{display:flex;align-items:center;gap:6px}
+#commonResult:empty{display:none}
+.events{overflow:auto;max-height:48dvh;margin-top:12px}
+.events table{border-collapse:collapse;width:100%;font-size:13px}
+.events td,.events th{text-align:left;padding:10px;border-bottom:1px solid #e1e7e6;vertical-align:top}
+.events th{position:sticky;top:0;background:#f2f6f5}
+.events summary{white-space:nowrap;cursor:pointer;color:#096951}
+.events details div{overflow-wrap:anywhere;margin-top:5px}
+.events .error td:nth-child(5),.events .interrupted td:nth-child(5){color:#922f22;font-weight:700}
+#error{bottom:auto;top:18px}

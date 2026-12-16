@@ -19,6 +19,7 @@
     <h1>ops<span>lands</span></h1>
     <button id="new" class="primary">＋ Новый чат</button>
     <nav aria-label="История чатов"></nav>
+    <button id="journalButton" hidden>Журнал студии</button>
     <a href="/library">Библиотека</a>
     <a href="https://portalwiki.world/logs/" target="_blank" rel="noopener">Логи OpsVault ↗</a>
     <button id="logout">Выйти</button>
@@ -34,6 +35,7 @@
       <textarea required maxlength="4000" rows="3" aria-label="Сообщение" placeholder="Опишите ленд или правку…"></textarea>
       <footer>
         <label class="file"><input type="file" accept=".zip,.png,.jpg,.jpeg,.webp">＋ ZIP или скриншот</label>
+        <button type="button" id="stop" hidden aria-label="Остановить генерацию" title="Остановить генерацию">■</button>
         <button class="primary" id="send">Отправить ↑</button>
       </footer>
     </form>
@@ -63,9 +65,31 @@
     <h2>OpenRouter</h2>
     <p id="keyStatus"></p>
     <label>API-ключ<input type="password" name="key" autocomplete="off" required maxlength="262"></label>
-    <p>Ключ хранится в памяти сервера до выхода, перезапуска или истечения 8 часов. Расходы списываются с вашего баланса.</p>
-    <footer><button type="button" id="cancelKey">Отмена</button><button type="button" id="forget">Удалить ключ</button><button class="primary">Подключить</button></footer>
+    <p>Личный ключ сохраняется в зашифрованном виде для вашего аккаунта. При его удалении снова используется общий ключ.</p>
+    <footer><button type="button" id="cancelKey">Отмена</button><button type="button" id="forget">Вернуться к общему</button><button class="primary">Подключить</button></footer>
   </form>
+</dialog>
+<dialog id="journal">
+  <header><h2>Журнал студии</h2><button id="closeJournal" aria-label="Закрыть журнал">×</button></header>
+  <form id="commonForm" autocomplete="off">
+    <strong>Общий ключ OpenRouter</strong>
+    <p id="commonState"></p>
+    <footer>
+      <input type="password" aria-label="Новый общий ключ" placeholder="Новый ключ sk-or-…" required maxlength="262" autocomplete="off">
+      <button class="primary">Проверить и сохранить</button>
+      <button type="button" id="checkCommon">Проверить текущий</button>
+    </footer>
+    <p id="commonResult" role="status"></p>
+  </form>
+  <footer>
+    <input id="filter" type="search" placeholder="ID, пользователь, HTTP…" aria-label="Поиск по журналу">
+    <label><input id="errorsOnly" type="checkbox"> Только ошибки</label>
+    <button id="refresh">Обновить</button>
+  </footer>
+  <div class="events"><table>
+    <thead><tr><th>Время</th><th>Пользователь</th><th>Операция</th><th>Ключ</th><th>Результат</th><th>Подробности</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
 </dialog>
 <div id="error" role="alert" hidden></div>
 </body></html>
