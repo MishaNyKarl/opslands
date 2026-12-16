@@ -38,14 +38,18 @@ test('private studio revisions, isolated preview and Lemonad export', async () =
   assert.throws(() => exportPage(row,"'"));
   const files = unzip(exportPage(row,'offer-1'));
   const read = path => Buffer.from(files[path],'base64').toString();
-  assert.match(read('index.php'),/OPSVAULT_LOG_FILE/);
+  assert.match(read('index.php'),/action="lemon.php"/);
+  assert.match(read('index.php'),/ops-metrics\.js/);
+  assert.match(read('ops-runtime.php'),/OPSVAULT_LOG_FILE/);
+  assert.match(read('lemon.php'),/Location: success\.php/);
+  assert.match(read('success.php'),/Спасибо/);
   assert.match(read('index.php'),/Первый/);
   assert.doesNotMatch(read('index.php'),/button disabled|PERSONAL_KEY/);
-  assert.match(read('submit.php'),/offer-1/);
-  assert.match(read('submit.php'),/lead.accepted/);
-  assert.match(read('submit.php'),/LEMONAD_TOKEN/);
+  assert.match(read('lemon.php'),/offer-1/);
+  assert.match(read('lemon.php'),/lead.accepted/);
+  assert.match(read('lemon.php'),/LEMONAD_TOKEN/);
   if (process.env.PHP_PATH) {
-    for (const path of ['index.php','submit.php']) {
+    for (const path of ['index.php','lemon.php']) {
       execFileSync(process.env.PHP_PATH,['-l'],{ input:read(path) });
     }
   }

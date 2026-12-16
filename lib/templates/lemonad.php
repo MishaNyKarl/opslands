@@ -61,5 +61,5 @@ $context['partner_result'] = 'ok';
 $context['local_click_id'] = $response['localClickId'] ?? '';
 $context['partner_lead_id'] = $response['id'] ?? '';
 if (function_exists('opsvault_log')) opsvault_log('lead.accepted', 'info', '', $context);
-header('Location: success.html', true, 303);
+header('Location: success.php', true, 303);
 exit;

@@ -43,7 +43,7 @@ test('release from saved ZIP is owner scoped, keeps the original and never calls
   assert.equal(decode(built['index.php']).match(/action="lemon.php"/g).length,2);
   assert.equal(built['doors.js'],files['fu/doors.js']);
   assert.doesNotMatch(Object.values(built).map(decode).join(''),/LEGACY_SECRET|__RELEASE__|__OFFER__/);
-  assert.match(decode(built['success.html']),/Thank you!/);
+  assert.match(decode(built['success.php']),/Thank you!/);
   assert.match(decode(built['lemon.php']),/lead.accepted/);
   const next = chats.prepare('owner',{ chat,parent:result.version,...options });
   assert.equal(decode(chats.version('owner',next.version).workspace.files['index.php']).match(/ops-metrics\.js/g).length,1);

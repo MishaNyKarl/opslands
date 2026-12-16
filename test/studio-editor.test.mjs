@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import sharp from 'sharp';
 import { studio, exportPage, renderPage } from '../lib/studio.mjs';
+import { wantsNewLanding } from '../lib/studio-intent.mjs';
 import { codeContext, editProject } from '../lib/studio-editor.mjs';
 import { unzip, zip } from '../lib/archive.mjs';
 
@@ -334,4 +335,78 @@ test('one PHP file, further uploads and malformed source files', async () => {
   await assert.rejects(send([archive,page]),/повторяется/);
   const mixed = await send([php,archive]);
   assert.equal(chats.version('owner',mixed.turns[0].sourceId).workspace.files['site/lemon.php'],php.data);
+});
+
+const samplePage = {
+  title:'Весна',intro:'Описание',cta:'Заказать',name:'Имя',phone:'Телефон',thanks:'Спасибо!',
+  blocks:[{ heading:'Детали',text:'Исходный текст' }]
+};
+
+test('create landing with this text keeps the HTML original and builds a distinct Lemonad release', async () => {
+  const db = new DatabaseSync(':memory:');
+  const file = { name:'index.html',data:encode('<article>Исходный текст</article>') };
+  const chats = studio(db,async (url,{ body }) => {
+    const input = JSON.parse(JSON.parse(body).messages.at(-1).content.at(-1).text);
+    assert.equal(input.mode,'create');
+    assert.match(input.workspace.files[0].code,/Исходный текст/);
+    return answer({ reply:'Создал лендинг',page:samplePage });
+  },key);
+  const { chat,turns:[turn] } = await chats.send('owner',{ prompt:'create landing with this text',file },'FAKE_KEY');
+  assert.equal(turn.parent,turn.sourceId);
+  assert.ok(turn.generated);
+  const original = chats.version('owner',turn.sourceId);
+  const generated = chats.version('owner',turn.id);
+  assert.equal(original.workspace.files[file.name],file.data);
+  assert.match(renderPage(generated.page),/Весна/);
+  const files = unzip(exportPage(generated,'offer-123'));
+  assert.match(decode(files['index.php']),/action="lemon.php" method="post"/);
+  assert.match(decode(files['lemon.php']),/Location: success\.php/);
+  assert.match(decode(files['success.php']),/Спасибо!/);
+  assert.ok(files['ops-metrics.js'] && files['ops-metrics.php'] && files['ops-check.php']);
+  const prepared = chats.prepare('owner',{ chat,parent:turn.id,offer:'offer-123',thanks:samplePage.thanks });
+  assert.equal(chats.version('owner',prepared.version).workspace.files['index.php'],files['index.php']);
+  assert.equal(chats.version('owner',turn.sourceId).workspace.files[file.name],file.data);
+  db.close();
+});
+
+test('wrong page format on an edit is retried once and cannot overwrite the uploaded project', async () => {
+  const db = new DatabaseSync(':memory:');
+  const file = { name:'index.html',data:encode('<p>Before</p>') };
+  let calls = 0;
+  const chats = studio(db,async () => ++calls === 2 ?
+    answer({ reply:'Готово',edits:[{ op:'replace',path:file.name,find:'Before',text:'After' }] }) :
+    answer({ reply:'Шаблон',page:samplePage }),key);
+  const event = {};
+  const { chat,turns:[turn] } = await chats.send('owner',{ prompt:'Замени Before на After',file },'FAKE_KEY',{ event });
+  assert.equal(calls,2);
+  assert.equal(event.formatRetry,true);
+  assert.equal(chats.version('owner',turn.sourceId).workspace.files[file.name],file.data);
+  assert.equal(decode(chats.version('owner',turn.id).workspace.files[file.name]),'<p>After</p>');
+  await assert.rejects(chats.send('owner',{ chat,prompt:'Поменяй цвет' },'FAKE_KEY'),{ diagnostic:'response_format' });
+  assert.equal(calls,4);
+  assert.equal(chats.history('owner',chat).length,1);
+  db.close();
+});
+
+test('a new landing ignores a proposed source edit and retries using the reference', async () => {
+  const db = new DatabaseSync(':memory:');
+  let calls = 0;
+  const chats = studio(db,async () => ++calls === 1 ?
+    answer({ reply:'Правки',edits:[{ op:'delete',path:'index.html' }] }) :
+    answer({ reply:'Создано',page:samplePage }),key);
+  const file = { name:'index.html',data:encode('<p>Исходный текст</p>') };
+  const { turns:[turn] } = await chats.send('owner',{ prompt:'Собери новый ленд по этому тексту',file },'FAKE_KEY');
+  assert.equal(calls,2);
+  assert.ok(turn.generated);
+  assert.equal(chats.version('owner',turn.sourceId).workspace.files[file.name],file.data);
+  db.close();
+});
+
+test('creation intent keeps translations, additions and negated requests in the project', () => {
+  for (const prompt of ['Сделай ленд на английском','Создай страницу благодарности','Не создавай новый ленд','Make the landing page responsive']) {
+    assert.equal(wantsNewLanding(prompt),false,prompt);
+  }
+  for (const prompt of ['Create a landing page from this HTML','Сделай из этого лендинг','Собери новый ленд']) {
+    assert.equal(wantsNewLanding(prompt),true,prompt);
+  }
 });

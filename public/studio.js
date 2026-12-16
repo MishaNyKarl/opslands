@@ -201,9 +201,9 @@ function dialogButton(params) {
 
 function renderTurns(messages,turns,readonly) {
   const numbers = new Map();
-  function addVersion(id,source = false,filename = '',prepared = false) {
+  function addVersion(id,source = false,filename = '',prepared = false,generated = false) {
     numbers.set(id,numbers.size + 1);
-    const label = 'Версия ' + numbers.size + (source ? ' · Оригинал' + (filename ? ' · ' + filename : '') : prepared ? ' · Сборка для сервера' : ' · Правки');
+    const label = 'Версия ' + numbers.size + (source ? ' · Оригинал' + (filename ? ' · ' + filename : '') : prepared ? ' · Сборка для сервера' : generated ? ' · Лендинг' : ' · Правки');
     if (readonly) {
       const link = element('a',label + ' ↗');
       link.href = '/api/studio/' + id + '/preview?js=1';
@@ -230,7 +230,7 @@ function renderTurns(messages,turns,readonly) {
     messages.append(reply);
     if (turn.ready) {
       if (turn.sourceId) messages.append(element('small','На основе версии ' + numbers.get(turn.sourceId)));
-      addVersion(turn.id,false,'',turn.prepared);
+      addVersion(turn.id,false,'',turn.prepared,turn.generated);
     }
     if (!turn.ready && numbers.size) messages.append(element('small','Файлы без изменений'));
     if (isAdmin && turn.changes?.length) {
@@ -517,7 +517,7 @@ function generating(value) {
 }
 
 function statusText(job) {
-  const purpose = { translate:'Перевожу текст страницы', edit:'DeepSeek готовит ответ', read:'Читаю исходники', repair:'Уточняю место правки', continue:'Продолжаю правки' };
+  const purpose = { create:'Создаю лендинг', format:'Исправляю формат ответа', translate:'Перевожу текст страницы', edit:'DeepSeek готовит ответ', read:'Читаю исходники', repair:'Уточняю место правки', continue:'Продолжаю правки' };
   const labels = { queued:'Задача принята', validation:'Проверяю запрос', reference:'Разбираю вложения',
     openrouter:purpose[job.purpose] || 'Запрашиваю модель', page:'Проверяю изменения', save:'Сохраняю результат' };
   const seconds = Math.max(0,Math.floor((Date.now() - job.started)/1000));
@@ -872,6 +872,8 @@ function showEvents() {
     const fields = {
       'ID запроса':event.id,'ID пользователя':event.owner,'Чат':event.chat,'Ответ':event.turn,'Базовая версия':event.base,'Язык главной страницы':event.language,
       'Фрагментов текста в JS':event.scriptTexts,'Пропущено скриптов':event.skippedScripts,
+      'Режим':({ create:'Новый лендинг',edit:'Исходники',page:'Страница' })[event.mode],
+      'Повтор из-за формата':event.formatRetry ? 'Да' : undefined,
       'Этап':stages[event.stage],'Причина':event.reason,'Модель':event.model,
       'HTTP':event.http,'Код OpenRouter':event.providerCode,'ID OpenRouter':event.generation,
       'Завершение':event.finish,'Токены всего':event.tokens,
@@ -886,7 +888,7 @@ function showEvents() {
       const problem = repair.reason === 'missing' ? 'Фрагмент отсутствует' : 'Несколько совпадений';
       details.append(element('div',problem + (repair.fixed ? ' · исправлено' : ' · исправление не подтверждено')));
     }
-    const purposes = { translate:'перевод', edit:'задача',read:'чтение',repair:'исправление',continue:'следующая часть' };
+    const purposes = { create:'создание лендинга',format:'повтор формата',translate:'перевод', edit:'задача',read:'чтение',repair:'исправление',continue:'следующая часть' };
     for (const [index,attempt] of (event.attempts || []).entries()) {
       const summary = ['Ответ ' + (index + 1),purposes[attempt.purpose],attempt.finish, 'вход ' + (attempt.input ?? '—'),
         'выход ' + (attempt.output ?? '—') + ' из ' + attempt.limit,attempt.generation];
