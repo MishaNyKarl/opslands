@@ -102,7 +102,7 @@ document.addEventListener('fullscreenchange', () => {
   if (!document.fullscreenElement && main.dataset.view === 'full') setView('split');
 });
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || event.defaultPrevented || $('dialog[open]')) return;
+  if (event.key !== 'Escape' || event.defaultPrevented || $('dialog[open]') || $('#chatMenu').matches(':popover-open')) return;
   if (main.dataset.view === 'full') setView('split');
   else if (main.dataset.view === 'split' && narrow.matches) $('#hidePreview').click();
 });
@@ -282,18 +282,94 @@ async function sidebar() {
   $('#model').textContent = result.personal || result.enabled ? result.model.split('/').pop() + ' ⚙' : 'Подключить OpenRouter';
   $('#keyStatus').textContent = result.personal ? 'Выбран личный ключ' : result.enabled ? 'Используется общий ключ' : 'Ключ ещё не задан';
   $('#forget').hidden = !result.personal;
+  $('#chatMenu').hidePopover();
   $('nav').replaceChildren();
   for (const item of result.chats) {
-    const button = element('button',item.title,chat === item.chat ? 'selected' : '');
-    button.dataset.chat = item.chat;
+    const row = element('div','','chatRow');
+    row.dataset.chat = item.chat;
+    row.classList.toggle('selected',chat === item.chat);
+    const button = element('button',item.title,'chatName');
+    button.title = item.title;
     button.onclick = () => {
       if (showingLandings) location.assign('/?chat=' + item.chat);
       else switchChat(item.chat);
     };
-    $('nav').append(button);
+    const more = element('button','⋯','chatMore');
+    more.setAttribute('aria-label','Действия с чатом «' + item.title + '»');
+    more.popoverTargetElement = $('#chatMenu');
+    more.onclick = () => {
+      menuItem = item;
+      const rect = more.getBoundingClientRect();
+      const menu = $('#chatMenu');
+      menu.style.left = Math.max(8,Math.min(innerWidth - 192,rect.left)) + 'px';
+      menu.style.top = (rect.bottom + 110 < innerHeight ? rect.bottom + 4 : rect.top - 108) + 'px';
+    };
+    row.append(button,more);
+    $('nav').append(row);
   }
+  if (generation) promoteChat(generation.origin);
   return result.chats;
 }
+
+function promoteChat(id) {
+  const nav = $('nav');
+  const row = Array.from(nav.children).find(item => item.dataset.chat === id);
+  if (!row) return;
+  nav.prepend(row);
+  nav.scrollTo(0,0);
+}
+
+let menuItem;
+const chatDialog = $('#chatDialog');
+function editChat(deleting) {
+  $('#chatMenu').hidePopover();
+  const item = menuItem;
+  const title = $('#chatTitle');
+  const confirm = $('#confirmChat');
+  const cancel = $('#cancelChat');
+  $('#chatHeading').textContent = deleting ? 'Удалить чат?' : 'Переименовать чат';
+  title.hidden = title.disabled = deleting;
+  title.value = item.title;
+  $('#chatWarning').hidden = !deleting;
+  $('#chatWarning').textContent = 'Чат «' + item.title + '», его вложения и все версии в разделе «Лендинги» будут удалены без возможности восстановления. Файлы на сайте останутся.';
+  $('#chatError').textContent = '';
+  confirm.textContent = deleting ? 'Удалить чат' : 'Сохранить';
+  confirm.classList.toggle('danger',deleting);
+  cancel.onclick = () => chatDialog.close();
+  chatDialog.oncancel = event => { if (confirm.disabled) event.preventDefault(); };
+  $('#chatForm').onsubmit = async event => {
+    event.preventDefault();
+    if (confirm.disabled) return;
+    if (deleting && (loading || generation?.origin === item.chat)) {
+      $('#chatError').textContent = 'Дождитесь завершения задачи или остановите её.';
+      return;
+    }
+    confirm.disabled = cancel.disabled = true;
+    try {
+      await request('/api/studio/' + item.chat + (deleting ? '/delete' : '/rename'),deleting ? {} : { title:title.value });
+      chatDialog.close();
+      if (deleting) {
+        offers.delete(item.chat);
+        if (showingLandings) return location.reload();
+        if ($('#jobAction').dataset.chat === item.chat) {
+          $('#jobStatus').hidden = true;
+          $('#jobAction').onclick = null;
+        }
+        if (chat === item.chat) await switchChat(null);
+      }
+      await sidebar();
+    } catch (error) {
+      if (chatDialog.open) $('#chatError').textContent = error.message;
+      else report(error);
+    } finally { confirm.disabled = cancel.disabled = false; }
+  };
+  chatDialog.showModal();
+  if (deleting) cancel.focus();
+  else title.select();
+}
+$('#renameChat').onclick = () => editChat(false);
+$('#deleteChat').onclick = () => editChat(true);
+$('nav').onscroll = () => $('#chatMenu').hidePopover();
 
 const upload = $('[type=file]');
 const selectedFiles = [];
@@ -462,6 +538,7 @@ function drawJob(job) {
   }
   $('#jobAction').hidden = !away;
   $('#jobAction').textContent = 'К задаче';
+  $('#jobAction').dataset.chat = generation.origin || '';
   $('#jobAction').onclick = () => switchChat(generation.origin,job.parent);
 }
 
@@ -517,9 +594,11 @@ function finish(job,current = generation) {
   $('#jobNote').textContent = ok ? 'Результат сохранён в чате.' : 'Можно отредактировать запрос и повторить.';
   $('#jobAction').hidden = false;
   $('#jobAction').textContent = ok ? 'Открыть' : 'Вернуть черновик';
+  $('#jobAction').dataset.chat = job.chat || '';
   $('#jobAction').onclick = () => openResult(job,local);
-  if (chat === origin && !current.defer) openResult(job,local);
-  else if (ok) sidebar().catch(report);
+  const open = chat === origin && !current.defer;
+  if (open) openResult(job,local);
+  if (!ok || !open) sidebar().catch(report);
 }
 
 async function pollJob(current) {
@@ -533,6 +612,7 @@ async function pollJob(current) {
       generation = null;
       current.question?.remove();
       generating(false);
+      sidebar().catch(report);
       report(Error('Сервер не подтвердил задачу. Проверьте историю перед повторной отправкой.'));
       return;
     }
@@ -560,6 +640,7 @@ $('#stop').onclick = async () => {
 function observe(current,job) {
   generation = current;
   current.accepted = true;
+  promoteChat(current.origin);
   current.misses = 0;
   generating(true);
   if (job) drawJob(job);
@@ -686,9 +767,9 @@ $('#download').onclick = () => {
   $('#revision').textContent = $('#versions').selectedOptions[0].text;
   $('#export').dataset.id = version;
   $('[name=offer]').value = offers.get(version) || offers.get(selectedGroup || chat) || '';
-  $('dialog').showModal();
+  $('#exportDialog').showModal();
 };
-$('#close').onclick = () => $('dialog').close();
+$('#close').onclick = () => $('#exportDialog').close();
 $('#export').onsubmit = async event => {
   event.preventDefault();
   const id = $('#export').dataset.id;
@@ -697,8 +778,8 @@ $('#export').onsubmit = async event => {
     await downloadZip(id,offer);
     offers.set(id,offer);
     offers.set(selectedGroup || chat,offer);
-    $('dialog').close();
-  } catch (error) { $('dialog').close(); report(error); }
+    $('#exportDialog').close();
+  } catch (error) { $('#exportDialog').close(); report(error); }
 };
 $('#logout').onclick = async () => {
   try { await request('/api/auth/logout',{}); location.reload(); }

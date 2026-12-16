@@ -119,3 +119,28 @@ test('technical questions retain the correct archive report without creating a g
   assert.deepEqual(second.turns.map(turn => turn.ready),[0,0]);
   db.close();
 });
+
+test('chat names persist without changing prompts or order, latest activity wins timestamp ties', () => {
+  const db = new DatabaseSync(':memory:');
+  const chats = studio(db);
+  const turn = db.prepare('INSERT INTO studio_turns VALUES (?,?,?,?,?,?,?,?)');
+  turn.run('buyer','a','one',null,'Первый','Ответ',null,100);
+  turn.run('buyer','b','two',null,'Второй','Ответ',null,100);
+  turn.run('other','a','three',null,'Чужой','Ответ',null,101);
+  chats.rename('buyer','a','  Новый заголовок  ');
+  assert.deepEqual(studio(db).list('buyer').chats,[{ chat:'b',title:'Второй' },{ chat:'a',title:'Новый заголовок' }]);
+  assert.equal(chats.history('buyer','a')[0].prompt,'Первый');
+  assert.equal(chats.list('other').chats[0].title,'Чужой');
+  assert.throws(() => chats.rename('other','b','Чужая правка'),/не найден/);
+  assert.throws(() => chats.remove('other','b'),/не найден/);
+  for (const bad of ['', '  ', 'a'.repeat(101), 3]) assert.throws(() => chats.rename('buyer','a',bad));
+  turn.run('buyer','a','four',null,'Продолжение','Ответ',null,100);
+  assert.deepEqual(chats.list('buyer').chats.map(row => row.chat),['a','b']);
+  assert.equal(chats.list('buyer').chats[0].title,'Новый заголовок');
+  chats.remove('buyer','a');
+  assert.equal(chats.list('other').chats.length,1);
+  assert.deepEqual(chats.history('buyer','a'),[]);
+  assert.deepEqual(chats.list('buyer').chats.map(row => row.chat),['b']);
+  assert.equal(db.prepare('SELECT count(*) n FROM studio_titles').get().n,0);
+  db.close();
+});

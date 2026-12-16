@@ -196,3 +196,15 @@ main.resizing iframe{pointer-events:none}
 #prepareInfo p{font-size:14px;line-height:1.55;color:#50666b}
 #prepareInfo #releaseError{color:#982e20}
 #prepareInfo #prepareVersion{color:#096951;font-weight:700}
+
+.chatRow{display:flex;align-items:center;border-radius:10px;flex:none;min-width:0}
+nav .chatName{min-width:0;flex:1;padding-right:3px}
+nav .chatMore{flex:none;width:34px;padding:7px 0;font-size:17px;text-align:center;line-height:1.55}
+#chatMenu{position:fixed;inset:auto;margin:0;padding:5px;width:184px;background:white;color:#172528;border:1px solid #dfe4e6;border-radius:12px;box-shadow:0 6px 24px #12272a26}
+#chatMenu button{display:block;width:100%;text-align:left}
+#deleteChat,#chatError{color:#a32b21}
+#chatError:empty{display:none}
+#chatDialog h2{margin-top:0}
+#chatDialog footer{margin-top:20px}
+#chatWarning{overflow-wrap:anywhere}
+#confirmChat.danger{background:#a32b21}

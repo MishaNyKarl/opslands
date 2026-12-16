@@ -75,7 +75,23 @@
     <iframe sandbox title="Предпросмотр лендинга" hidden></iframe>
   </section>
 </main>
-<dialog>
+<div id="chatMenu" popover>
+  <button id="renameChat">Переименовать</button>
+  <button id="deleteChat">Удалить</button>
+</div>
+<dialog id="chatDialog" aria-labelledby="chatHeading">
+  <form id="chatForm">
+    <h2 id="chatHeading"></h2>
+    <input id="chatTitle" aria-label="Название чата" maxlength="100" required autocomplete="off">
+    <p id="chatWarning"></p>
+    <p id="chatError" role="alert"></p>
+    <footer>
+      <button id="cancelChat" type="button">Отмена</button>
+      <button id="confirmChat" class="primary" type="submit"></button>
+    </footer>
+  </form>
+</dialog>
+<dialog id="exportDialog">
   <form id="export">
     <h2>Lemonad · <span id="revision"></span></h2>
     <label>ID оффера<input required name="offer" maxlength="128" autocomplete="off"></label>

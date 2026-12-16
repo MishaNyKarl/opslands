@@ -178,6 +178,14 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Cache-Control','no-store');
       return json(res,formatReplies({ turns:readDialog(db,user,chats,url.searchParams) }));
     }
+    const chatRoute = path.match(/^\/api\/studio\/([a-f0-9-]+)\/(rename|delete)$/);
+    if (chatRoute && req.method === 'POST') {
+      const [, id, action] = chatRoute;
+      const input = await body(req);
+      if (action === 'rename') chats.rename(user.id,id,input.title);
+      else chats.remove(user.id,id);
+      return json(res,{ ok:true });
+    }
     const studioRoute = path.match(/^\/api\/studio\/([a-f0-9-]+)\/(history|preview|zip)$/);
     if (studioRoute) {
       const [, id, action] = studioRoute;

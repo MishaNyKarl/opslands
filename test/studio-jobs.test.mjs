@@ -99,3 +99,24 @@ test('interruption restores the encrypted draft without another paid request', a
   assert.deepEqual(restarted.draft(user,input.task),input);
   assert.equal(calls,1);
 });
+
+test('deleting a thread removes its drafts and versions but preserves shared files', async t => {
+  const { db,chats } = setup(t,answer);
+  const file = { name:'index.html',data:Buffer.from('<p>Shared</p>').toString('base64') };
+  const create = () => chats.send(user.id,{ prompt:'Посмотри',file },'FAKE_KEY');
+  const a = await create(), b = await create();
+  const task = randomUUID();
+  db.prepare('INSERT INTO studio_jobs(owner,task,started,state,info) VALUES(?,?,?,?,?)')
+    .run(user.id,task,Date.now(),'running',JSON.stringify({ chat:a.chat }));
+  assert.throws(() => chats.remove(user.id,a.chat),/задачу/);
+  assert.equal(chats.list(user.id).chats.length,2);
+  db.prepare("UPDATE studio_jobs SET state='cancelled' WHERE task=?").run(task);
+  chats.remove(user.id,a.chat);
+  assert.throws(() => chats.version(user.id,a.turns[0].sourceId));
+  assert.equal(chats.version(user.id,b.turns[0].sourceId).workspace.files[file.name],file.data);
+  assert.equal(db.prepare('SELECT count(*) n FROM studio_jobs').get().n,0);
+  assert.equal(db.prepare('SELECT count(*) n FROM studio_files').get().n,1);
+  chats.remove(user.id,b.chat);
+  assert.equal(db.prepare('SELECT count(*) n FROM project_versions').get().n,0);
+  assert.equal(db.prepare('SELECT count(*) n FROM project_blobs').get().n,0);
+});
