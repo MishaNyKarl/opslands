@@ -410,3 +410,59 @@ test('creation intent keeps translations, additions and negated requests in the 
     assert.equal(wantsNewLanding(prompt),true,prompt);
   }
 });
+
+test('two ZIPs keep colliding paths separate and allow sample reads without exporting the sample', async t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const archive = files => ({ name:'site.zip',zip:true,data:encode(zip(files)) });
+  const primary = archive({ 'index.php':encode('<p>Before</p>'),'lemon.php':encode('original') });
+  const sample = archive({ 'index.php':encode('<p>Example</p>'),'lemon.php':encode('pattern'),
+    'extra.js':encode('sample only'),'.env':encode('NEVER_SEND') });
+  let calls = 0;
+  const chats = studio(db,async (url,{ body }) => {
+    const content = JSON.parse(body).messages.at(-1).content;
+    assert.doesNotMatch(body,/NEVER_SEND/);
+    if (++calls === 1) {
+      const { workspace,sample } = JSON.parse(content.at(-1).text);
+      const handler = project => project.files.find(f => f.path === 'lemon.php').code;
+      assert.equal(handler(workspace),'original');
+      assert.equal(handler(sample),'pattern');
+      return answer({ read:{ source:'sample',path:'lemon.php',offset:0 } });
+    }
+    const { filePart } = JSON.parse(content);
+    assert.equal(filePart.source,'sample');
+    assert.equal(filePart.code,'pattern');
+    return answer({ reply:'Готово',edits:[{ op:'replace',path:'lemon.php',find:'original',text:'updated' }] });
+  },key);
+  const send = files => chats.send('owner',{ prompt:'Измени первый ленд по образцу второго',files },'FAKE_KEY');
+  const { turns:[turn] } = await send([primary,sample]);
+  assert.equal(turn.attachments[0].primary,true);
+  assert.equal(turn.attachments[1].sample,true);
+  assert.equal(decode(chats.version('owner',turn.sourceId).workspace.files['lemon.php']),'original');
+  const saved = unzip(exportPage(chats.version('owner',turn.id)));
+  assert.deepEqual(Object.keys(saved).sort(),['index.php','lemon.php']);
+  assert.equal(decode(saved['lemon.php']),'updated');
+  assert.equal(decode(saved['index.php']),'<p>Before</p>');
+  await assert.rejects(send([primary,sample,sample]),/два ZIP/);
+  assert.equal(calls,2);
+});
+
+test('large embedded image stays intact in the original and the edited page, outside model text', async t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const data = 'AA+/'.repeat(410000);
+  const html = '<img src="data:image/jpeg;base64,' + data + '"><p>Before</p>';
+  const file = { name:'heavy.zip',zip:true,data:encode(zip({ 'folder/index.html':encode(html) })) };
+  const chats = studio(db,async (url,{ body }) => {
+    const { workspace } = JSON.parse(JSON.parse(body).messages.at(-1).content.at(-1).text);
+    assert.ok(body.length < 50000);
+    assert.match(workspace.files[0].code,/Before/);
+    return answer({ reply:'Готово',edits:[{ op:'replace',path:workspace.entry,find:'Before',text:'After' }] });
+  },key);
+  for (const upload of [file,{ name:'index.html',data:encode(html) }]) {
+    const { turns:[turn] } = await chats.send('owner',{ prompt:'Замени текст',file:upload },'FAKE_KEY');
+    const page = id => chats.version('owner',id).workspace;
+    assert.equal(page(turn.sourceId).files[page(turn.sourceId).entry],encode(html));
+    assert.equal(page(turn.id).files[page(turn.id).entry],encode(html.replace('Before','After')));
+  }
+});
