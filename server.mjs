@@ -141,7 +141,7 @@ const server = http.createServer(async (req, res) => {
       const row = chats.version(user.id, id);
       res.setHeader('Cache-Control', 'no-store');
       if (action === 'preview' && req.method === 'GET') {
-        res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'");
+        res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'");
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         return res.end(renderPage(row.page));
       }
@@ -229,7 +229,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'font/ttf' }); return res.end(readFileSync(join(root, 'public', path.slice(1))));
     }
     if (req.method === 'GET' && ['/', '/library', '/studio.js', '/studio.css', '/app.js', '/icons.js', '/style.css', '/favicon.ico', '/favicon.svg', '/favicon.png', '/apple-touch-icon.png'].includes(path)) {
-      res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+      res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob:; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
       const file = path === '/' ? 'studio.html' : path === '/library' ? 'index.html' : path.slice(1);
       res.writeHead(200, { 'Content-Type': { 'studio.html': 'text/html; charset=utf-8', 'studio.js': 'text/javascript; charset=utf-8', 'studio.css': 'text/css; charset=utf-8', 'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8', 'icons.js': 'text/javascript; charset=utf-8', 'style.css': 'text/css; charset=utf-8', 'favicon.svg': 'image/svg+xml', 'favicon.ico': 'image/vnd.microsoft.icon', 'favicon.png': 'image/png', 'apple-touch-icon.png': 'image/png' }[file] }); return res.end(readFileSync(join(root, 'public', file)));
     }

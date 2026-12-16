@@ -27,10 +27,13 @@
     <header><strong>Студия</strong><button id="model" title="Ключ OpenRouter"></button></header>
     <div id="messages" aria-live="polite"></div>
     <form id="composer">
+      <div id="attached" aria-live="polite" hidden>
+        <div id="attachmentPreview"></div>
+        <button type="button" id="clear" aria-label="Убрать файл">×</button>
+      </div>
       <textarea required maxlength="4000" rows="3" aria-label="Сообщение" placeholder="Опишите ленд или правку…"></textarea>
       <footer>
-        <label class="file"><input type="file" accept=".zip,.png,.jpg,.jpeg,.webp"><span id="filename">＋ ZIP или скриншот</span></label>
-        <button type="button" id="clear" hidden aria-label="Убрать файл">×</button>
+        <label class="file"><input type="file" accept=".zip,.png,.jpg,.jpeg,.webp">＋ ZIP или скриншот</label>
         <button class="primary" id="send">Отправить ↑</button>
       </footer>
     </form>

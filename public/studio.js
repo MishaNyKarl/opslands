@@ -34,6 +34,7 @@ function preview(id) {
   version = id;
   $('select').value = id;
   $('#canvas header').hidden = !id;
+  $('#download').textContent = turns.some(turn => turn.sourceId === id) ? 'Скачать снимок ZIP' : 'Скачать ZIP';
   $('#empty').hidden = Boolean(id);
   $('iframe').hidden = !id;
   if (id) {
@@ -55,18 +56,21 @@ function render(selected) {
     messages.append(intro);
   }
   const numbers = new Map();
+  function addVersion(id,source = false) {
+    numbers.set(id,numbers.size + 1);
+    const label = 'Версия ' + numbers.size + (source ? ' · Исходник' : '');
+    const button = element('button',label);
+    button.dataset.version = id;
+    button.onclick = () => preview(id);
+    messages.append(button);
+    $('select').prepend(new Option(label,id));
+  }
   for (const turn of turns) {
     if (turn.parent) messages.append(element('small','На основе версии ' + numbers.get(turn.parent)));
-    messages.append(element('p',turn.prompt,'user'),element('p',turn.reply));
-    if (turn.ready) {
-      numbers.set(turn.id, numbers.size + 1);
-      const label = 'Версия ' + numbers.size;
-      const button = element('button',label);
-      button.dataset.version = turn.id;
-      button.onclick = () => preview(turn.id);
-      messages.append(button);
-      $('select').prepend(new Option(label,turn.id));
-    }
+    messages.append(userMessage(turn.prompt,turn.attachment));
+    if (turn.sourceId) addVersion(turn.sourceId,true);
+    messages.append(element('p',turn.reply));
+    if (turn.ready) addVersion(turn.id);
   }
   preview(selected || $('select').options[0]?.value || '');
   messages.scrollTop = messages.scrollHeight;
@@ -81,7 +85,7 @@ async function switchChat(id) {
     chat = id;
     turns = result.turns;
     $('#composer').reset();
-    updateFile();
+    selectFile();
     render();
   } catch (error) { report(error); }
   finally { loading = false; }
@@ -103,12 +107,80 @@ async function sidebar() {
 }
 
 const upload = $('[type=file]');
-function updateFile() {
-  $('#filename').textContent = upload.files[0]?.name || '＋ ZIP или скриншот';
-  $('#clear').hidden = !upload.files.length;
+let selectedFile = null;
+const units = new Intl.NumberFormat('ru-RU', { maximumFractionDigits:1 });
+
+function fileCard(file) {
+  const card = element('div','','attachment');
+  const icon = element('span','ZIP','zip');
+  if (file.thumbnail) {
+    const image = document.createElement('img');
+    image.alt = '';
+    image.src = file.thumbnail;
+    card.append(image);
+  } else card.append(icon);
+  const info = element('div','','fileInfo');
+  const name = element('strong',file.name);
+  name.title = file.name;
+  const size = file.size < 1024 * 1024
+    ? Math.ceil(file.size / 1024) + ' КБ'
+    : units.format(file.size / 1024 / 1024) + ' МБ';
+  info.append(name,element('small',size));
+  card.append(info);
+  return card;
 }
-upload.onchange = updateFile;
-$('#clear').onclick = () => { upload.value = ''; updateFile(); };
+
+function userMessage(prompt,file) {
+  const message = element('div','','user');
+  if (file) message.append(fileCard(file));
+  message.append(element('p',prompt));
+  return message;
+}
+
+function selectFile(file) {
+  upload.value = '';
+  if (file && (!/\.(zip|png|jpe?g|webp)$/i.test(file.name) || !file.size)) {
+    return report(Error('Выберите непустой ZIP, PNG, JPEG или WebP'));
+  }
+  if (file?.size > 20 * 1024 * 1024) return report(Error('Размер файла до 20 МБ'));
+  if (selectedFile?.thumbnail) URL.revokeObjectURL(selectedFile.thumbnail);
+  selectedFile = null;
+  $('textarea').required = !file;
+  $('#attached').hidden = !file;
+  $('#attachmentPreview').replaceChildren();
+  if (file) {
+    $('#error').hidden = true;
+    const thumbnail = /\.zip$/i.test(file.name) ? null : URL.createObjectURL(file);
+    selectedFile = { file, name:file.name, size:file.size, thumbnail };
+    $('#attachmentPreview').append(fileCard(selectedFile));
+  }
+}
+upload.onchange = () => {
+  if (upload.files.length && !loading) selectFile(upload.files[0]);
+};
+$('#clear').onclick = () => selectFile();
+
+const chatPanel = $('#chat');
+document.addEventListener('dragover', event => {
+  if (!event.dataTransfer.types.includes('Files')) return;
+  event.preventDefault();
+  const inside = chatPanel.contains(event.target) && !loading;
+  event.dataTransfer.dropEffect = inside ? 'copy' : 'none';
+  chatPanel.classList.toggle('dragging',inside);
+});
+chatPanel.addEventListener('dragleave',event => {
+  if (!chatPanel.contains(event.relatedTarget)) chatPanel.classList.remove('dragging');
+});
+document.addEventListener('drop',event => {
+  chatPanel.classList.remove('dragging');
+  if (!event.dataTransfer.types.includes('Files')) return;
+  event.preventDefault();
+  if (loading || !chatPanel.contains(event.target)) return;
+  const files = event.dataTransfer.files;
+  if (files.length !== 1) return report(Error('Перетащите один файл'));
+  selectFile(files[0]);
+  $('textarea').focus();
+});
 
 async function attachment(file) {
   if (!file) return;
@@ -119,7 +191,7 @@ async function attachment(file) {
     reader.onerror = () => reject(Error('Не удалось прочитать файл'));
     reader.readAsDataURL(file);
   });
-  return { data, zip:/\.zip$/i.test(file.name) };
+  return { data, name:file.name, zip:/\.zip$/i.test(file.name) };
 }
 
 $('#composer').onsubmit = async event => {
@@ -127,21 +199,22 @@ $('#composer').onsubmit = async event => {
   if (loading) return;
   loading = true;
   $('#error').hidden = true;
-  const prompt = $('textarea').value.trim();
+  const prompt = $('textarea').value.trim() || (selectedFile ? 'Опиши этот референс без изменений.' : '');
   const parent = version;
-  const question = element('p',prompt,'user');
+  const question = userMessage(prompt,selectedFile);
   const pending = element('p','DeepSeek готовит ответ…','pending');
   $('#messages').append(question,pending);
   pending.scrollIntoView({ block:'nearest' });
   for (const control of $('#composer').elements) control.disabled = true;
   try {
-    const file = await attachment(upload.files[0]);
+    const file = await attachment(selectedFile?.file);
     const result = await request('/api/studio',{ chat, parent, prompt, file });
     chat = result.chat;
     turns = result.turns;
     $('#composer').reset();
-    updateFile();
-    render(turns.at(-1).ready ? turns.at(-1).id : parent);
+    selectFile();
+    const last = turns.at(-1);
+    render(last.ready ? last.id : last.sourceId || parent);
     await sidebar();
   } catch (error) {
     question.remove();
@@ -167,6 +240,10 @@ $('#size').onclick = () => {
   $('#size').textContent = mobile ? 'На всю ширину' : 'Телефон';
 };
 $('#download').onclick = () => {
+  if (turns.some(turn => turn.sourceId === version)) {
+    downloadZip(version, '').catch(report);
+    return;
+  }
   $('#revision').textContent = $('select').selectedOptions[0].text;
   $('#export').dataset.id = version;
   $('[name=offer]').value = offers.get(version) || offers.get(chat) || '';
@@ -178,14 +255,9 @@ $('#export').onsubmit = async event => {
   const id = $('#export').dataset.id;
   const offer = $('[name=offer]').value.trim();
   try {
-    const blob = await request('/api/studio/' + id + '/zip',{ offer });
+    await downloadZip(id,offer);
     offers.set(id,offer);
     offers.set(chat,offer);
-    const link = document.createElement('a');
-    link.download = 'landing-' + id + '.zip';
-    link.href = URL.createObjectURL(blob);
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href),30000);
     $('dialog').close();
   } catch (error) { $('dialog').close(); report(error); }
 };
@@ -224,3 +296,12 @@ $('#keyForm').onsubmit = event => {
   event.preventDefault();
   setKey($('[name=key]').value.trim());
 };
+
+async function downloadZip(id,offer) {
+  const blob = await request('/api/studio/' + id + '/zip',{ offer });
+  const link = document.createElement('a');
+  link.download = (offer ? 'landing-' : 'snapshot-') + id + '.zip';
+  link.href = URL.createObjectURL(blob);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href),30000);
+}

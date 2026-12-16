@@ -50,3 +50,38 @@ test('private studio revisions, sanitized ZIP reference, isolated preview and Le
   }
   db.close();
 });
+
+test('a descriptive reply preserves a private, selectable ZIP source for the next edit', async () => {
+  const db = new DatabaseSync(':memory:');
+  const encode = text => Buffer.from(text).toString('base64');
+  const data = zip({
+    'index.php':encode('<link rel="stylesheet" href="style.css"><h1>Текст исходника</h1><img src="pic.png"><input type="hidden" value="PRIVATE"><script>PRIVATE</script>'),
+    'style.css':encode('h1{color:red}'),
+    'pic.png':encode('image')
+  }).toString('base64');
+  const provider = async (url,options) => {
+    assert.match(options.body,/Текст исходника/);
+    assert.doesNotMatch(options.body,/PRIVATE|data:image/);
+    return Response.json({ choices:[{ message:{ content:JSON.stringify({ reply:'Статья' }) } }] });
+  };
+  const chat = studio(db,provider);
+  const first = await chat.send('owner',{ prompt:'О чём ленд?', file:{ zip:true,name:'article.zip',data } },'PERSONAL_KEY');
+  const reopened = studio(db,provider);
+  const [turn] = reopened.history('owner',first.chat);
+  assert.equal(turn.ready,0);
+  assert.equal(turn.attachment.name,'article.zip');
+  assert.equal(turn.attachment.size,Buffer.from(data,'base64').length);
+  assert.ok(turn.sourceId);
+  assert.throws(() => reopened.version('other',turn.sourceId));
+  const source = reopened.version('owner',turn.sourceId);
+  const preview = renderPage(source.page);
+  assert.match(preview,/h1\{color:red\}/);
+  assert.match(preview,/data:image\/png/);
+  assert.doesNotMatch(preview,/PRIVATE|<script/);
+  const snapshot = unzip(exportPage(source));
+  assert.equal(Buffer.from(snapshot['index.html'],'base64').toString(),preview);
+  const second = await reopened.send('owner',{ chat:first.chat, parent:turn.sourceId, prompt:'Что в заголовке?' },'PERSONAL_KEY');
+  assert.equal(second.turns[1].parent,turn.sourceId);
+  assert.equal(second.turns[1].attachment,null);
+  db.close();
+});
