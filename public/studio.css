@@ -150,3 +150,23 @@ main.resizing iframe{pointer-events:none}
  #expandPreview,#hidePreview{order:-1}
  #canvas iframe{margin:0 auto;width:100%;border-radius:0}
 }
+
+.reply{width:100%;min-width:0;line-height:1.65}
+#messages .reply p{white-space:normal}
+.reply :is(h1,h2,h3,h4,h5,h6){line-height:1.35;margin:0;font-size:1.08em}
+.reply h1{font-size:1.35em;letter-spacing:-.03em}
+.reply h2{font-size:1.2em}
+.reply :is(ul,ol,pre,blockquote,table){margin:0}
+#messages .reply>*+*,#messages .reply li>*+*{margin-top:.8em}
+.reply :is(ol,ul){padding-left:1.6em}
+.reply li+li{margin-top:.4em}
+.reply li::marker{color:#096951;font-weight:700}
+.reply code{font: .91em/1.5 ui-monospace,Menlo,monospace;background:#edf3f2;color:#144d43;border-radius:4px;padding:.1em .3em}
+.reply pre{overflow:auto;background:#13292c;color:#ecf4f3;padding:14px;border-radius:10px}
+.reply pre code{background:none;color:inherit;padding:0}
+.reply blockquote{border-left:3px solid #6abda4;padding-left:12px;color:#465e60}
+.reply a{color:#096951;text-decoration:underline;padding:0;border-radius:2px}
+.reply table{display:block;overflow:auto;border-collapse:collapse;font-size:.95em}
+.reply :is(td,th){border:1px solid #dfe7e5;padding:6px 10px;min-width:6em;text-align:left}
+.reply th{background:#edf3f2}
+.reply hr{border:0;border-top:1px solid #dfe7e5}

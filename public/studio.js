@@ -47,6 +47,20 @@ const narrow = matchMedia('(max-width:700px)');
 const divider = $('#divider');
 const expand = $('#expandPreview');
 let collapsed = narrow.matches;
+let scriptsEnabled = true;
+
+function loadPreview() {
+  const frame = $('iframe');
+  const url = $('#open').href;
+  if (frame.src === url) return;
+  frame.setAttribute('sandbox',!$('#live').hidden && scriptsEnabled ? 'allow-scripts' : '');
+  frame.src = url;
+}
+$('#live').onclick = () => {
+  scriptsEnabled = !scriptsEnabled;
+  preview(version);
+};
+$('#restart').onclick = () => { $('iframe').src = $('#open').href; };
 
 function setView(view) {
   const full = view === 'full';
@@ -64,6 +78,7 @@ function setView(view) {
 
 function reveal() {
   collapsed = false;
+  loadPreview();
   setView('split');
   $('#versions').focus();
 }
@@ -139,10 +154,16 @@ function preview(id, explicit = false) {
   }
   $('iframe').hidden = !id;
   if (id) {
-    $('#open').href = item?.entry
+    const interactive = isProject(id) || /\.html?$/i.test(item?.entry || '');
+    $('#live').hidden = $('#restart').hidden = !interactive;
+    $('#live').setAttribute('aria-pressed',String(scriptsEnabled));
+    $('#live').textContent = scriptsEnabled ? 'JS вкл.' : 'JS выкл.';
+    const path = item?.entry
       ? '/preview/' + id + '/' + item.entry.split('/').map(encodeURIComponent).join('/')
       : '/api/studio/' + id + '/preview';
-    if ($('iframe').src !== $('#open').href) $('iframe').src = $('#open').href;
+    $('#open').href = path + (interactive && scriptsEnabled ? '?js=1' : '');
+    if (!collapsed) loadPreview();
+    else if ($('iframe').src !== $('#open').href) $('iframe').removeAttribute('src');
     if (explicit && narrow.matches) $('#versions').focus();
   } else $('iframe').removeAttribute('src');
   for (const button of document.querySelectorAll('[data-version]')) {
@@ -174,7 +195,11 @@ function render(selected) {
     if (turn.parent) messages.append(element('small','На основе версии ' + numbers.get(turn.parent)));
     messages.append(userMessage(turn.prompt,turn.attachment));
     if (turn.sourceId) addVersion(turn.sourceId,true);
-    messages.append(element('p',turn.reply));
+    const reply = element('div','','reply');
+    // Only the server-rendered Markdown field may contain markup.
+    if (turn.replyHtml) reply.innerHTML = turn.replyHtml;
+    else reply.textContent = turn.reply;
+    messages.append(reply);
     if (turn.ready) addVersion(turn.id);
     if (turn.changes?.length) {
       const changes = element('details','','changes');

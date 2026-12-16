@@ -1,3 +1,5 @@
+import { livePolicy, livePreview } from './lib/studio-live.mjs';
+import { formatReplies } from './lib/studio-markdown.mjs';
 import { landingGroups, previewOwner } from './lib/landings.mjs';
 import { studioOps } from './lib/studio-ops.mjs';
 import { studio, renderPage, exportPage } from './lib/studio.mjs';
@@ -15,6 +17,16 @@ import { ssoStore } from './lib/sso.mjs';
 import { inspectPreparation, prepareLanding } from './lib/prepare.mjs';
 import { adaptationStore } from './lib/adapt.mjs';
 import { workflowStore } from './lib/workflows.mjs';
+
+function sendLivePreview(res,workspace) {
+  const html = livePreview(workspace);
+  res.writeHead(200, {
+    'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store',
+    'Content-Security-Policy':livePolicy, 'X-DNS-Prefetch-Control':'off',
+    'Referrer-Policy':'no-referrer'
+  });
+  return res.end(html);
+}
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const releaseRevision = (() => {
@@ -135,7 +147,7 @@ const server = http.createServer(async (req, res) => {
       if (res.destroyed) return;
       res.once('close', () => { if (!res.writableEnded) controller.abort(); });
       const result = await operations.generate(user,await body(req),chats,controller.signal);
-      return json(res,result,201);
+      return json(res,formatReplies(result),201);
     }
     if (path === '/api/studio/landings' && req.method === 'GET') {
       return json(res,{ groups:landingGroups(db,user) });
@@ -143,11 +155,12 @@ const server = http.createServer(async (req, res) => {
     const studioRoute = path.match(/^\/api\/studio\/([a-f0-9-]+)\/(history|preview|zip)$/);
     if (studioRoute) {
       const [, id, action] = studioRoute;
-      if (action === 'history' && req.method === 'GET') return json(res, { turns: chats.history(user.id, id) });
+      if (action === 'history' && req.method === 'GET') return json(res, formatReplies({ turns: chats.history(user.id, id) }));
       const options = action === 'zip' && req.method === 'POST' ? await body(req) : null;
       const row = chats.version(previewOwner(db,user,id),id);
       res.setHeader('Cache-Control', 'no-store');
       if (action === 'preview' && req.method === 'GET') {
+        if (row.workspace && url.searchParams.get('js') === '1') return sendLivePreview(res,row.workspace);
         res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'");
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         return res.end(renderPage(row.page));
@@ -227,6 +240,9 @@ const server = http.createServer(async (req, res) => {
     if (preview && req.method === 'GET') {
       const landing = requireLanding(user, get('landing', preview[1])), filename = safePath(decodeURIComponent(preview[2]));
       if (!Object.hasOwn(landing.files, filename)) return json(res, { error: 'Файл не найден' }, 404);
+      if (url.searchParams.get('js') === '1' && /\.html?$/i.test(filename)) {
+        return sendLivePreview(res,{ entry:filename, files:landing.files });
+      }
       const mime = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.gif': 'image/gif', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.woff2': 'font/woff2' }[extname(filename).toLowerCase()] || 'application/octet-stream';
       res.setHeader('Content-Security-Policy', `sandbox allow-same-origin; default-src 'none'; style-src 'unsafe-inline' 'self'; img-src data: 'self'; font-src data: 'self'; media-src 'self'; form-action 'none'`);
       res.setHeader('Cache-Control', 'no-store');
