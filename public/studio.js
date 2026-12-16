@@ -14,13 +14,33 @@ function report(error) {
 }
 $('#error').onclick = () => $('#error').hidden = true;
 
+let redirecting = false;
+function signInAgain() {
+  if (redirecting) return;
+  redirecting = true;
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  $('main').hidden = true;
+  $('#login').hidden = false;
+  $('#loginStatus').textContent = 'Сессия завершена. Войдите через OpsVault ещё раз.';
+  // A persistent denial after SSO must leave a usable manual login.
+  try {
+    const key = 'opslands.lastReauth';
+    if (Date.now() - Number(sessionStorage.getItem(key)) < 60000) return;
+    sessionStorage.setItem(key, String(Date.now()));
+  } catch { /* SSO also works when web storage is unavailable. */ }
+  location.replace('/auth/opsvault/login');
+}
+
 async function request(path, data, signal) {
   const response = await fetch(path, data ? {
     method:'POST', signal, headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(data)
   } : {});
-  if (response.status === 401) location.reload();
   if (!response.ok) {
     const details = await response.json().catch(() => ({}));
+    if (details.code === 'OPSVAULT_REAUTH' || response.status === 401) {
+      signInAgain();
+      throw Error('Сессия завершена. Войдите через OpsVault ещё раз.');
+    }
     throw Object.assign(Error(details.error || 'Ошибка сервера ' + response.status),{ status:response.status });
   }
   return response.headers.get('Content-Type').includes('application/zip') ? response.blob() : response.json();

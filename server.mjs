@@ -291,7 +291,13 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': { 'studio.html': 'text/html; charset=utf-8', 'studio.js': 'text/javascript; charset=utf-8', 'studio.css': 'text/css; charset=utf-8', 'favicon.svg': 'image/svg+xml', 'favicon.ico': 'image/vnd.microsoft.icon', 'favicon.png': 'image/png', 'apple-touch-icon.png': 'image/png' }[file] }); return res.end(readFileSync(join(root, 'public', file)));
     }
     json(res, { error: 'Не найдено' }, 404);
-  } catch (e) { json(res, { error: e.message }, e.status || (e.message === 'Запись не найдена' ? 404 : 400)); }
+  } catch (e) {
+    if (e.code === 'OPSVAULT_REAUTH') {
+      auth.logout(req, res);
+      return json(res, { error: e.message, code: e.code }, e.status);
+    }
+    json(res, { error: e.message }, e.status || (e.message === 'Запись не найдена' ? 404 : 400));
+  }
 });
 const port = Number(process.env.PORT || 3000);
 server.listen(port, '127.0.0.1', () => console.log(`OPSLands: http://127.0.0.1:${port}`));

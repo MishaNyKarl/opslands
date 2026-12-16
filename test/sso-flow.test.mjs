@@ -102,7 +102,7 @@ test('empty database provisions an ordinary first user and issues a revocable OI
     f.api.role='owner';
     assert.equal((await f.sso.authorize(user,req,true)).role,'admin');
     f.api.accessDenied=true;
-    await assert.rejects(f.sso.authorize(user,req,true),{status:403});
+    await assert.rejects(f.sso.authorize(user,req,true),{status:403,code:'OPSVAULT_REAUTH'});
     assert.equal(f.auth.current(req,response()),null);
   }finally{f.db.close();}
 });
