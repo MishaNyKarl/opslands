@@ -2,11 +2,16 @@
 declare(strict_types=1);
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
+// __OPS_RUNTIME__
 $logger = getenv('OPSVAULT_LOG_FILE');
 if ($logger && is_file($logger)) require_once $logger;
 $token = getenv('LEMONAD_TOKEN');
 $offer = '__OFFER__';
 $context = ['provider' => 'lemonad', 'offer_id' => $offer, 'release' => '__RELEASE__'];
+if (function_exists('ops_trace')) {
+    $trace = ops_trace($_POST['_ops_visit'] ?? null);
+    if ($trace !== '') $context['trace_id'] = $trace;
+}
 function field(string $key): string {
     return is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
 }
@@ -42,6 +47,7 @@ curl_setopt_array($curl, [
     CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_TIMEOUT => 20, CURLOPT_FOLLOWLOCATION => false,
     CURLOPT_SSL_VERIFYHOST => 2, CURLOPT_SSL_VERIFYPEER => true
 ]);
+if (defined('OPS_RELEASE') && function_exists('opsvault_log')) opsvault_log('lead.dispatch', 'info', '', $context);
 $raw = curl_exec($curl);
 $context['response_code'] = curl_getinfo($curl, CURLINFO_HTTP_CODE);
 $context['duration_ms'] = round(curl_getinfo($curl, CURLINFO_TOTAL_TIME) * 1000);

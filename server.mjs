@@ -141,6 +141,10 @@ const server = http.createServer(async (req, res) => {
       const type = operations.source(user);
       return json(res,{ ...chats.list(user.id), enabled:type !== 'missing', personal:type === 'personal' });
     }
+    if (path === '/api/studio/prepare' && req.method === 'POST') {
+      const result = await operations.prepare(user,await body(req),chats);
+      return json(res,result.turns ? formatReplies(result) : result);
+    }
     if (path === '/api/studio/jobs') {
       if (req.method === 'POST') return json(res,jobs.start(user,await body(req)),202);
       if (req.method === 'GET') return json(res,{ job:jobs.status(user) });

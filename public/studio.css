@@ -190,3 +190,9 @@ main.resizing iframe{pointer-events:none}
 #transcript>*{flex:none;max-width:100%}
 #transcript .user p{white-space:pre-wrap;margin:0}
 #transcript .reply>*+*{margin-top:.8em}
+#prepareInfo{width:min(510px,94vw);max-height:90dvh;overflow:auto}
+#prepareInfo label{display:block;font-weight:700;margin:16px 0}
+#prepareInfo input{margin-top:5px}
+#prepareInfo p{font-size:14px;line-height:1.55;color:#50666b}
+#prepareInfo #releaseError{color:#982e20}
+#prepareInfo #prepareVersion{color:#096951;font-weight:700}

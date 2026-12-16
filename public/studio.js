@@ -201,9 +201,9 @@ function dialogButton(params) {
 
 function renderTurns(messages,turns,readonly) {
   const numbers = new Map();
-  function addVersion(id,source = false,filename = '') {
+  function addVersion(id,source = false,filename = '',prepared = false) {
     numbers.set(id,numbers.size + 1);
-    const label = 'Версия ' + numbers.size + (source ? ' · Оригинал' + (filename ? ' · ' + filename : '') : ' · Правки');
+    const label = 'Версия ' + numbers.size + (source ? ' · Оригинал' + (filename ? ' · ' + filename : '') : prepared ? ' · Сборка для сервера' : ' · Правки');
     if (readonly) {
       const link = element('a',label + ' ↗');
       link.href = '/api/studio/' + id + '/preview?js=1';
@@ -230,7 +230,7 @@ function renderTurns(messages,turns,readonly) {
     messages.append(reply);
     if (turn.ready) {
       if (turn.sourceId) messages.append(element('small','На основе версии ' + numbers.get(turn.sourceId)));
-      addVersion(turn.id);
+      addVersion(turn.id,false,'',turn.prepared);
     }
     if (!turn.ready && numbers.size) messages.append(element('small','Файлы без изменений'));
     if (isAdmin && turn.changes?.length) {
@@ -563,6 +563,11 @@ $('#composer').onsubmit = async event => {
   loading = true;
   $('#error').hidden = true;
   const prompt = $('textarea').value.trim() || (selectedFiles.length ? 'Изучи вложения и опиши их содержимое.' : '');
+  const command = /^(?:пожалуйста,?\s+)?(?:проработа(?:й|ть) (?:ленд(?:инг)?|страницу)|подготовь (?:ленд(?:инг)?|страницу)(?: к запуску| к заливке| для сервера)?|(?:добавь|подключи) (?:логи|логирование) и метрики)(?:\s+(?:в )?верси[юия]\s*(\d+))?[.!]?$/iu.exec(prompt);
+  if (!selectedFiles.length && command) {
+    loading = false;
+    return openPreparation(true,command[1]);
+  }
   const task = crypto.randomUUID();
   const question = userMessage(prompt,selectedFiles);
   $('#jobAction').onclick = null;
@@ -600,7 +605,60 @@ $('textarea').onkeydown = event => {
   }
 };
 $('#new').onclick = () => showingLandings ? location.assign('/?new=1') : switchChat(null);
-$('#prepareLanding').onclick = () => $('#prepareInfo').showModal();
+let preparation;
+async function openPreparation(command = false,number) {
+  if (loading || generation) return report(Error('Дождитесь окончания текущей задачи.'));
+  const options = Array.from($('#versions').options);
+  const parent = $('#editBase').value || options[0]?.value;
+  const item = number ? options[options.length - Number(number)] : options.find(option => option.value === parent);
+  if (!item) return report(Error(number ? 'Такой версии нет.' : 'Сначала создайте ленд или загрузите ZIP.'));
+  const draft = { chat,parent:item.value,command };
+  preparation = draft;
+  $('#error').hidden = true;
+  $('#releaseForm').reset();
+  $('#prepareVersion').textContent = 'Основа сборки — ' + item.text;
+  $('#releaseError').textContent = 'Проверяю версию…';
+  $('#buildRelease').disabled = true;
+  $('#prepareInfo').showModal();
+  try {
+    const hints = await request('/api/studio/prepare',{ ...draft,inspect:true });
+    if (preparation !== draft) return;
+    $('#releaseOffer').value = hints.offer || offers.get(chat) || '';
+    $('#releaseThanks').value = hints.thanks || 'Thank you! Your request has been received.';
+    $('#releaseError').textContent = '';
+    $('#buildRelease').disabled = false;
+    $('#releaseOffer').focus();
+  } catch (error) {
+    if (preparation === draft) $('#releaseError').textContent = error.message;
+  }
+}
+$('#prepareLanding').onclick = () => openPreparation();
+$('#cancelRelease').onclick = () => $('#prepareInfo').close();
+$('#prepareInfo').oncancel = event => { if (loading) event.preventDefault(); };
+$('#prepareInfo').onclose = () => { preparation = null; };
+$('#releaseForm').onsubmit = async event => {
+  event.preventDefault();
+  if (!preparation || loading || $('#buildRelease').disabled) return;
+  loading = true;
+  $('#buildRelease').disabled = $('#cancelRelease').disabled = true;
+  $('#releaseError').textContent = 'Собираю версию…';
+  const offer = $('#releaseOffer').value.trim();
+  try {
+    const result = await request('/api/studio/prepare',{ ...preparation,offer,thanks:$('#releaseThanks').value });
+    if (preparation.command) $('textarea').value = '';
+    offers.set(chat,offer);
+    turns = result.turns;
+    collapsed = false;
+    render(result.version);
+    refreshFiles();
+    $('#prepareInfo').close();
+    sidebar().catch(report);
+  } catch (error) { $('#releaseError').textContent = error.message; }
+  finally {
+    $('#buildRelease').disabled = $('#cancelRelease').disabled = false;
+    loading = false;
+  }
+};
 $('#versions').onchange = event => preview(event.target.value);
 $('#size').onclick = () => {
   const mobile = $('iframe').classList.toggle('mobile');
@@ -691,8 +749,8 @@ async function downloadZip(id,offer) {
   setTimeout(() => URL.revokeObjectURL(link.href),30000);
 }
 
-const keyTypes = { shared:'Общий', server:'Общий из окружения', missing:'Не задан', personal:'Личный' };
-const actions = { chat:'Чат', check:'Проверка', replace:'Замена', remove:'Удаление' };
+const keyTypes = { local:'Без модели', shared:'Общий', server:'Общий из окружения', missing:'Не задан', personal:'Личный' };
+const actions = { prepare:'Сборка', chat:'Чат', check:'Проверка', replace:'Замена', remove:'Удаление' };
 const stages = {
   settings:'Настройки', verify:'Проверка ключа', key_save:'Сохранение ключа',
   validation:'Проверка запроса', reference:'Разбор файла', openrouter:'OpenRouter',

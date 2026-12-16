@@ -121,8 +121,15 @@
 </dialog>
 <dialog id="prepareInfo">
   <h2>Проработать ленд</h2>
-  <p>Настройка логов OpsVault, метрик, обработчика Lemonad и страницы благодарности появится здесь после согласования.</p>
-  <form method="dialog"><button class="primary">Понятно</button></form>
+  <p id="prepareVersion"></p>
+  <form id="releaseForm">
+    <label>ID оффера Lemonad<input id="releaseOffer" required maxlength="128" pattern="[a-zA-Z0-9_\-]{1,128}" autocomplete="off"></label>
+    <label>Текст после принятия заявки<input id="releaseThanks" required maxlength="500"></label>
+    <p>В новой версии заменим обработчик формы и страницу благодарности. Добавим журнал заявок, глубину прокрутки, время по участкам и действия с формой.</p>
+    <p>Для запуска нужны ключ Lemonad и <a href="https://portalwiki.world/logs/" target="_blank" rel="noopener">личный PHP-файл OpsVault ↗</a> на сервере. Секреты сюда вводить не нужно.</p>
+    <p id="releaseError" role="alert"></p>
+    <footer><button type="button" id="cancelRelease">Отмена</button><button id="buildRelease" class="primary">Создать версию</button></footer>
+  </form>
 </dialog>
 <div id="error" role="alert" hidden></div>
 </body></html>
