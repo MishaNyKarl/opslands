@@ -107,3 +107,17 @@ test('length triggers one compact retry, keeps token counts and never saves part
   assert.doesNotMatch(JSON.stringify(ops.journal(admin)),/PARTIAL/);
   db.close();
 });
+
+test('buyer response style follows the authenticated role', async t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const ops = studioOps(db,{ OPENROUTER_API_KEY:fakeKey(),SSO_ENCRYPTION_KEY:randomBytes(32).toString('base64url') });
+  const prompts = [];
+  const chats = studio(db,async (url,{ body }) => {
+    prompts.push(JSON.parse(body).messages[0].content);
+    return Response.json({ choices:[{ message:{ content:'{"reply":"OK"}' } }] });
+  });
+  for (const user of [member,admin]) await ops.generate(user,{ prompt:'Привет',buyer:user === admin },chats,signal());
+  assert.match(prompts[0],/коротко и простыми словами/);
+  assert.doesNotMatch(prompts[1],/коротко и простыми словами/);
+});

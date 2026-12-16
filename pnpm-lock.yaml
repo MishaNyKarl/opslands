@@ -8,6 +8,12 @@ importers:
 
   .:
     dependencies:
+      acorn:
+        specifier: 8.19.2
+        version: 8.19.2
+      acorn-walk:
+        specifier: 8.3.5
+        version: 8.3.5
       franc-min:
         specifier: 6.2.0
         version: 6.2.0
@@ -194,6 +200,15 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  acorn-walk@8.3.5:
+    resolution: {integrity: sha512-HEHNfbars9v4pgpW6SO1KSPkfoS0xVOM/9UzkJltjlsHZmJasxg8aXkuZa7SMf8vKGIBhpUsPluQSqhJFCqebw==}
+    engines: {node: '>=0.4.0'}
+
+  acorn@8.19.2:
+    resolution: {integrity: sha512-UlXz1bm+5jr58+6wbIbp2doUeFW8j+aQzLQjdP5o3jymYJ4GzQcYgqEKrMXG+4GSaQ3UB6pF6TmtxQwLmLq6gA==}
+    engines: {node: '>=0.4.0'}
+    hasBin: true
+
   argparse@3.0.4:
     resolution: {integrity: sha512-fwWK3Zq22l4XJJjx5mcBHGikIk+hJqO+32dPm0Jur7+rtG5x1scOjSfdT9ZKeWHPpsya/l0HHK4tDImBkTrtvA==}
 
@@ -379,6 +394,12 @@ snapshots:
 
   '@img/sharp-win32-x64@0.35.5':
     optional: true
+
+  acorn-walk@8.3.5:
+    dependencies:
+      acorn: 8.19.2
+
+  acorn@8.19.2: {}
 
   argparse@3.0.4: {}
 

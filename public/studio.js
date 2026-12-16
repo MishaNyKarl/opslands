@@ -1,6 +1,7 @@
 const $ = selector => document.querySelector(selector);
 const showingLandings = ['/landings','/library'].includes(location.pathname);
 let selectedGroup = null;
+let isAdmin = false;
 let chat = null;
 let turns = [];
 let version = '';
@@ -152,7 +153,7 @@ function preview(id, explicit = false) {
   setView(!id || collapsed ? 'chat' : main.dataset.view === 'full' ? 'full' : 'split');
   $('#download').textContent = isProject(id) ? 'Скачать проект ZIP' : isSource(id) ? 'Скачать снимок ZIP' : 'Скачать ZIP';
   if (!showingLandings) {
-    $('textarea').placeholder = isProject(id) ? 'Опишите правку кода или приложите фото…' : 'Задайте вопрос или опишите правку…';
+    $('textarea').placeholder = isProject(id) ? 'Что изменить на странице?' : 'Задайте вопрос или опишите правку…';
   }
   $('iframe').hidden = !id;
   if (id) {
@@ -232,7 +233,7 @@ function renderTurns(messages,turns,readonly) {
       addVersion(turn.id);
     }
     if (!turn.ready && numbers.size) messages.append(element('small','Файлы без изменений'));
-    if (turn.changes?.length) {
+    if (isAdmin && turn.changes?.length) {
       const changes = element('details','','changes');
       changes.append(element('summary','Изменённые файлы · ' + turn.changes.length));
       for (const path of turn.changes) changes.append(element('div',path));
@@ -432,7 +433,7 @@ function statusText(job) {
     openrouter:purpose[job.purpose] || 'Запрашиваю модель', page:'Проверяю изменения', save:'Сохраняю результат' };
   const seconds = Math.max(0,Math.floor((Date.now() - job.started)/1000));
   return [labels[job.stage] || 'Обрабатываю задачу',job.batch && 'часть ' + job.batch + (job.parts ? ' из ' + job.parts : ''),
-    job.call && 'запрос ' + job.call,Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0')].filter(Boolean).join(' · ');
+    isAdmin && job.call && 'запрос ' + job.call,Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0')].filter(Boolean).join(' · ');
 }
 
 function drawJob(job) {
@@ -637,7 +638,8 @@ try {
   const auth = await request('/api/auth/me');
   if (auth.user) {
     $('main').hidden = false;
-    $('#journalButton').hidden = auth.user.role !== 'admin';
+    isAdmin = auth.user.role === 'admin';
+    $('#journalButton').hidden = !isAdmin;
     const chats = await sidebar();
     if (showingLandings) await showLandings(auth.user.role === 'admin');
     else {
@@ -717,6 +719,7 @@ function showEvents() {
     if (event.chat && event.owner) details.append(dialogButton({ chat:event.chat,owner:event.owner }));
     const fields = {
       'ID запроса':event.id,'ID пользователя':event.owner,'Чат':event.chat,'Ответ':event.turn,'Базовая версия':event.base,'Язык главной страницы':event.language,
+      'Фрагментов текста в JS':event.scriptTexts,'Пропущено скриптов':event.skippedScripts,
       'Этап':stages[event.stage],'Причина':event.reason,'Модель':event.model,
       'HTTP':event.http,'Код OpenRouter':event.providerCode,'ID OpenRouter':event.generation,
       'Завершение':event.finish,'Токены всего':event.tokens,

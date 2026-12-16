@@ -12,6 +12,8 @@
     "node": ">=24"
   },
   "dependencies": {
+    "acorn": "8.19.2",
+    "acorn-walk": "8.3.5",
     "franc-min": "6.2.0",
     "jose": "6.2.12",
     "markdown-it": "15.1.0",
