@@ -20,12 +20,17 @@
     <button id="new" class="primary">＋ Новый чат</button>
     <nav aria-label="История чатов"></nav>
     <button id="journalButton" hidden>Журнал студии</button>
-    <a href="/library">Библиотека</a>
+    <a id="landingsLink" href="/landings">Лендинги</a>
     <a href="https://portalwiki.world/logs/" target="_blank" rel="noopener">Логи OpsVault ↗</a>
     <button id="logout">Выйти</button>
   </aside>
   <section id="chat">
-    <header><strong>Студия</strong><button id="model" title="Ключ OpenRouter"></button></header>
+    <header><div id="studioTitle"><strong>Студия</strong>
+      <button id="prepareLanding" hidden>Проработать ленд</button></div><button id="model" title="Ключ OpenRouter"></button></header>
+    <div id="landingFilters" hidden>
+      <input type="search" id="landingSearch" aria-label="Поиск лендинга" placeholder="Название или имя ZIP">
+      <select id="buyer" aria-label="Баер" hidden><option value="">Все баеры</option></select>
+    </div>
     <div id="messages" aria-live="polite"></div>
     <form id="composer">
       <div id="attached" aria-live="polite" hidden>
@@ -42,7 +47,8 @@
   </section>
   <section id="canvas">
     <header>
-      <select aria-label="Версия"></select>
+      <select id="versions" aria-label="Версия"></select>
+      <a id="backToChat" hidden>В чат</a>
       <button id="size" aria-pressed="false">Телефон</button>
       <a id="open" target="_blank" rel="noopener">Открыть ↗</a>
       <button id="download" class="primary">Скачать ZIP</button>
@@ -90,6 +96,11 @@
     <thead><tr><th>Время</th><th>Пользователь</th><th>Операция</th><th>Ключ</th><th>Результат</th><th>Подробности</th></tr></thead>
     <tbody></tbody>
   </table></div>
+</dialog>
+<dialog id="prepareInfo">
+  <h2>Проработать ленд</h2>
+  <p>Настройка логов OpsVault, метрик, обработчика Lemonad и страницы благодарности появится здесь после согласования.</p>
+  <form method="dialog"><button class="primary">Понятно</button></form>
 </dialog>
 <div id="error" role="alert" hidden></div>
 </body></html>

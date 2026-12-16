@@ -1,0 +1,36 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { studio } from '../lib/studio.mjs';
+import { landingGroups, previewOwner } from '../lib/landings.mjs';
+
+test('landings group source and revisions without exposing other buyers chats', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE records (kind TEXT,id TEXT,payload TEXT)');
+  const chats = studio(db);
+  const admin = { id:'admin',role:'admin' };
+  const buyer = { id:'one',role:'member' };
+  const save = db.prepare('INSERT INTO records VALUES (?,?,?)');
+  save.run('user','one',JSON.stringify({ name:'Иван' }));
+  save.run('landing','old',JSON.stringify({ ownerId:'two',name:'Old',createdAt:'2026-01-01',entry:'index.html' }));
+  save.run('landing','demo',JSON.stringify({ ownerId:'one',demo:true }));
+  const turn = db.prepare('INSERT INTO studio_turns VALUES (?,?,?,?,?,?,?,?)');
+  turn.run('one','thread','a',null,'private','reply',null,1);
+  db.prepare('INSERT INTO studio_files VALUES (?,?,?,?,?)').run('a','{"name":"first.zip"}','src','text','html');
+  turn.run('one','thread','b','src','private','reply','{"title":"Version B"}',2);
+  turn.run('one','thread','c','b','private','reply','{"title":"Version C"}',3);
+  turn.run('two','thread2','d',null,'private','reply','{"title":"Other"}',4);
+  const own = landingGroups(db,buyer);
+  assert.equal(own.length,1);
+  assert.equal(own[0].chat,'thread');
+  assert.deepEqual(own[0].versions.map(v => v.id),['src','b','c']);
+  const team = landingGroups(db,admin);
+  assert.equal(team.length,3);
+  assert.equal(team.find(group => group.buyer === 'Иван').chat,null);
+  assert.doesNotMatch(JSON.stringify(team),/private|reply|thread/);
+  assert.equal(chats.version(previewOwner(db,admin,'src'),'src').page.html,'html');
+  assert.equal(chats.version(previewOwner(db,admin,'d'),'d').page.title,'Other');
+  assert.throws(() => chats.version(previewOwner(db,buyer,'d'),'d'));
+  assert.deepEqual(chats.history(admin.id,'thread'),[]);
+  db.close();
+});

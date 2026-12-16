@@ -104,3 +104,13 @@ dialog input{display:block;width:100%;padding:12px;border:1px solid #bac9c6;bord
 .events details div{overflow-wrap:anywhere;margin-top:5px}
 .events .error td:nth-child(5),.events .interrupted td:nth-child(5){color:#922f22;font-weight:700}
 #error{bottom:auto;top:18px}
+#studioTitle{display:grid;justify-items:start;gap:4px}
+#prepareLanding{padding:5px 9px;background:#def6eb;color:#096951;font-size:13px}
+#prepareLanding:hover{background:#c9eedf}
+#landingFilters{padding:14px 18px;display:grid;gap:10px;border-bottom:1px solid #e6eaeb}
+#landingFilters input,#landingFilters select{width:100%;min-width:0;background:white;font:inherit;border:1px solid #cdd9d7;border-radius:10px;padding:10px}
+.buyerHeading{font-size:16px;margin-top:8px}
+.landingGroup{width:100%;border:1px solid #dfe7e5;border-radius:12px;padding:8px}
+.landingGroup summary{cursor:pointer;padding:7px;font-weight:700}
+.landingGroup button{display:flex;align-items:center;justify-content:space-between;width:100%;flex-wrap:wrap;margin-top:5px;font-size:13px}
+#messages .landingGroup small{align-self:center;margin:0;font-weight:500}

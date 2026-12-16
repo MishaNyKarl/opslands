@@ -1,3 +1,4 @@
+import { landingGroups, previewOwner } from './lib/landings.mjs';
 import { studioOps } from './lib/studio-ops.mjs';
 import { studio, renderPage, exportPage } from './lib/studio.mjs';
 import http from 'node:http';
@@ -109,7 +110,7 @@ const server = http.createServer(async (req, res) => {
       catch { res.writeHead(302, { Location: '/?opsvault=error', 'Cache-Control': 'no-store' }); }
       return res.end();
     }
-    if (user && (path.startsWith('/preview/') || path.startsWith('/api/') && path !== '/api/auth/logout')) { await sso.authorize(user, req, req.method !== 'GET' || path === '/api/studio/journal'); req.opsUser = user; }
+    if (user && (path.startsWith('/preview/') || path.startsWith('/api/') && path !== '/api/auth/logout')) { await sso.authorize(user, req, req.method !== 'GET' || path === '/api/studio/journal' || path === '/api/studio/landings' || path.endsWith('/preview')); req.opsUser = user; }
     if (path === '/api/auth/me' && req.method === 'GET') return json(res, { user: user ? { ...publicUser(user), sessionMode: req.opsSession.mode } : null, needsSetup: false, ssoEnabled: sso.enabled(), ssoJitEnabled: sso.jitEnabled(), revision: releaseRevision });
     if (path === '/auth/opsvault/logout' && req.method === 'POST') { if (!user) return json(res, { error: 'Войдите в аккаунт' }, 401); await body(req); await sso.globalLogout(req, res, user); return json(res, { ok: true }); }
     if ((path.startsWith('/api/') || path.startsWith('/preview/')) && !user) return json(res, { error: 'Войдите в учетную запись' }, 401);
@@ -136,11 +137,15 @@ const server = http.createServer(async (req, res) => {
       const result = await operations.generate(user,await body(req),chats,controller.signal);
       return json(res,result,201);
     }
+    if (path === '/api/studio/landings' && req.method === 'GET') {
+      return json(res,{ groups:landingGroups(db,user) });
+    }
     const studioRoute = path.match(/^\/api\/studio\/([a-f0-9-]+)\/(history|preview|zip)$/);
     if (studioRoute) {
       const [, id, action] = studioRoute;
       if (action === 'history' && req.method === 'GET') return json(res, { turns: chats.history(user.id, id) });
-      const row = chats.version(user.id, id);
+      const options = action === 'zip' && req.method === 'POST' ? await body(req) : null;
+      const row = chats.version(previewOwner(db,user,id),id);
       res.setHeader('Cache-Control', 'no-store');
       if (action === 'preview' && req.method === 'GET') {
         res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'");
@@ -148,7 +153,7 @@ const server = http.createServer(async (req, res) => {
         return res.end(renderPage(row.page));
       }
       if (action === 'zip' && req.method === 'POST') {
-        const archive = exportPage(row, (await body(req)).offer);
+        const archive = exportPage(row,options.offer);
         res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="landing-' + id + '.zip"' });
         return res.end(archive);
       }
@@ -230,10 +235,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && /^\/fonts\/(space-grotesk|manrope)-(400|500|600|700)\.ttf$/.test(path)) {
       res.writeHead(200, { 'Content-Type': 'font/ttf' }); return res.end(readFileSync(join(root, 'public', path.slice(1))));
     }
-    if (req.method === 'GET' && ['/', '/library', '/studio.js', '/studio.css', '/app.js', '/icons.js', '/style.css', '/favicon.ico', '/favicon.svg', '/favicon.png', '/apple-touch-icon.png'].includes(path)) {
+    if (req.method === 'GET' && ['/', '/library', '/landings', '/studio.js', '/studio.css', '/favicon.ico', '/favicon.svg', '/favicon.png', '/apple-touch-icon.png'].includes(path)) {
       res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob:; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
-      const file = path === '/' ? 'studio.html' : path === '/library' ? 'index.html' : path.slice(1);
-      res.writeHead(200, { 'Content-Type': { 'studio.html': 'text/html; charset=utf-8', 'studio.js': 'text/javascript; charset=utf-8', 'studio.css': 'text/css; charset=utf-8', 'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8', 'icons.js': 'text/javascript; charset=utf-8', 'style.css': 'text/css; charset=utf-8', 'favicon.svg': 'image/svg+xml', 'favicon.ico': 'image/vnd.microsoft.icon', 'favicon.png': 'image/png', 'apple-touch-icon.png': 'image/png' }[file] }); return res.end(readFileSync(join(root, 'public', file)));
+      const file = ['/', '/library', '/landings'].includes(path) ? 'studio.html' : path.slice(1);
+      res.writeHead(200, { 'Content-Type': { 'studio.html': 'text/html; charset=utf-8', 'studio.js': 'text/javascript; charset=utf-8', 'studio.css': 'text/css; charset=utf-8', 'favicon.svg': 'image/svg+xml', 'favicon.ico': 'image/vnd.microsoft.icon', 'favicon.png': 'image/png', 'apple-touch-icon.png': 'image/png' }[file] }); return res.end(readFileSync(join(root, 'public', file)));
     }
     json(res, { error: 'Не найдено' }, 404);
   } catch (e) { json(res, { error: e.message }, e.status || (e.message === 'Запись не найдена' ? 404 : 400)); }
