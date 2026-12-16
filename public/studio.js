@@ -32,6 +32,11 @@ function element(tag, text, className = '') {
   return node;
 }
 
+function isProject(id) {
+  if (showingLandings) return selectedGroup?.versions.some(item => item.id === id && item.project);
+  return turns.some(turn => (turn.sourceId === id && turn.attachment?.project) || (turn.id === id && turn.changes));
+}
+
 function isSource(id) {
   return showingLandings ? selectedGroup?.versions.some(item => item.id === id && item.source) :
     turns.some(turn => turn.sourceId === id);
@@ -46,7 +51,10 @@ function preview(id) {
   version = id;
   $('#versions').value = id;
   $('#canvas header').hidden = !id;
-  $('#download').textContent = isSource(id) ? 'Скачать снимок ZIP' : 'Скачать ZIP';
+  $('#download').textContent = isProject(id) ? 'Скачать проект ZIP' : isSource(id) ? 'Скачать снимок ZIP' : 'Скачать ZIP';
+  if (!showingLandings) {
+    $('textarea').placeholder = isProject(id) ? 'Опишите правку кода или приложите фото…' : 'Задайте вопрос или опишите правку…';
+  }
   $('#empty').hidden = Boolean(id);
   $('iframe').hidden = !id;
   if (id) {
@@ -66,7 +74,8 @@ function render(selected) {
   $('#versions').replaceChildren();
   if (!turns.length) {
     const intro = element('div', '', 'intro');
-    intro.append(element('h2','Что сделаем с лендингом?'), element('p','Прикрепите ZIP, чтобы разобрать код и путь заявки. Можно задать вопрос, создать страницу или изменить выбранную версию.'));
+    intro.append(element('h2','Что сделаем с лендингом?'), element('p','Загрузите ZIP и опишите правки. Чтобы вставить фото, приложите его к следующему сообщению и укажите место на странице.'),
+      element('small','Код и изображения передаются в OpenRouter. Удалите ключи и персональные данные перед загрузкой.'));
     messages.append(intro);
   }
   const numbers = new Map();
@@ -85,6 +94,12 @@ function render(selected) {
     if (turn.sourceId) addVersion(turn.sourceId,true);
     messages.append(element('p',turn.reply));
     if (turn.ready) addVersion(turn.id);
+    if (turn.changes?.length) {
+      const changes = element('details','','changes');
+      changes.append(element('summary','Изменённые файлы · ' + turn.changes.length));
+      for (const path of turn.changes) changes.append(element('div',path));
+      messages.append(changes);
+    }
   }
   preview(selected || $('#versions').options[0]?.value || '');
   messages.scrollTop = messages.scrollHeight;
@@ -280,7 +295,7 @@ $('#size').onclick = () => {
   $('#size').textContent = mobile ? 'На всю ширину' : 'Телефон';
 };
 $('#download').onclick = () => {
-  if (isSource(version)) {
+  if (isProject(version) || isSource(version)) {
     downloadZip(version, '').catch(report);
     return;
   }
@@ -347,7 +362,7 @@ $('#keyForm').onsubmit = event => {
 async function downloadZip(id,offer) {
   const blob = await request('/api/studio/' + id + '/zip',{ offer });
   const link = document.createElement('a');
-  link.download = (offer ? 'landing-' : 'snapshot-') + id + '.zip';
+  link.download = (isProject(id) ? 'project-' : offer ? 'landing-' : 'snapshot-') + id + '.zip';
   link.href = URL.createObjectURL(blob);
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href),30000);

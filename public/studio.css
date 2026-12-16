@@ -114,3 +114,7 @@ dialog input{display:block;width:100%;padding:12px;border:1px solid #bac9c6;bord
 .landingGroup summary{cursor:pointer;padding:7px;font-weight:700}
 .landingGroup button{display:flex;align-items:center;justify-content:space-between;width:100%;flex-wrap:wrap;margin-top:5px;font-size:13px}
 #messages .landingGroup small{align-self:center;margin:0;font-weight:500}
+
+.changes{max-width:100%;font-size:13px;color:#415b58}
+.changes summary{cursor:pointer;font-weight:700;color:#096951}
+.changes div{margin-top:5px;font-family:monospace;overflow-wrap:anywhere}

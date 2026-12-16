@@ -1,11 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { studio, renderPage, exportPage } from '../lib/studio.mjs';
 import { zip, unzip } from '../lib/archive.mjs';
 
-test('private studio revisions, sanitized ZIP reference, isolated preview and Lemonad export', async () => {
+const storageKey = randomBytes(32).toString('base64url');
+
+test('private studio revisions, isolated preview and Lemonad export', async () => {
   const db = new DatabaseSync(':memory:');
   const titles = ['Первый', 'Второй'];
   const chats = studio(db, async (url, options) => {
@@ -19,9 +22,7 @@ test('private studio revisions, sanitized ZIP reference, isolated preview and Le
     };
     return Response.json({ choices:[{ message:{ content:JSON.stringify({ reply:'Готово', page }) } }] });
   });
-  const html = '<?php echo "PRIVATE_SCRIPT"; ?><h1>Референс</h1><script>PRIVATE_SCRIPT</script>';
-  const data = zip({ 'index.php':Buffer.from(html).toString('base64') }).toString('base64');
-  const first = await chats.send('owner',{ prompt:'Собрать', file:{ zip:true, data } },'PERSONAL_KEY');
+  const first = await chats.send('owner',{ prompt:'Собрать страницу Референс' },'PERSONAL_KEY');
   const parent = first.turns[0].id;
   const second = await chats.send('owner',{ chat:first.chat, parent, prompt:'Изменить' },'PERSONAL_KEY');
   assert.equal(second.turns[1].parent,parent);
@@ -55,18 +56,19 @@ test('a descriptive reply preserves a private, selectable ZIP source for the nex
   const db = new DatabaseSync(':memory:');
   const encode = text => Buffer.from(text).toString('base64');
   const data = zip({
-    'index.php':encode('<link rel="stylesheet" href="style.css"><h1>Текст исходника</h1><img src="pic.png"><input type="hidden" value="PRIVATE"><script>PRIVATE</script>'),
+    'index.php':encode('<link rel="stylesheet" href="style.css"><h1>Текст исходника</h1><img src="pic.png"><input type="hidden" value="PRIVATE"><script>const token="PRIVATE";</script>'),
     'style.css':encode('h1{color:red}'),
     'pic.png':encode('image')
   }).toString('base64');
   const provider = async (url,options) => {
     assert.match(options.body,/Текст исходника/);
+    assert.match(options.body,/const token/);
     assert.doesNotMatch(options.body,/PRIVATE|data:image/);
     return Response.json({ choices:[{ message:{ content:JSON.stringify({ reply:'Статья' }) } }] });
   };
-  const chat = studio(db,provider);
+  const chat = studio(db,provider,storageKey);
   const first = await chat.send('owner',{ prompt:'О чём ленд?', file:{ zip:true,name:'article.zip',data } },'PERSONAL_KEY');
-  const reopened = studio(db,provider);
+  const reopened = studio(db,provider,storageKey);
   const [turn] = reopened.history('owner',first.chat);
   assert.equal(turn.ready,0);
   assert.equal(turn.attachment.name,'article.zip');
@@ -79,7 +81,7 @@ test('a descriptive reply preserves a private, selectable ZIP source for the nex
   assert.match(preview,/data:image\/png/);
   assert.doesNotMatch(preview,/PRIVATE|<script/);
   const snapshot = unzip(exportPage(source));
-  assert.equal(Buffer.from(snapshot['index.html'],'base64').toString(),preview);
+  assert.deepEqual(snapshot,unzip(Buffer.from(data,'base64')));
   const second = await reopened.send('owner',{ chat:first.chat, parent:turn.sourceId, prompt:'Что в заголовке?' },'PERSONAL_KEY');
   assert.equal(second.turns[1].parent,turn.sourceId);
   assert.equal(second.turns[1].attachment,null);
@@ -100,18 +102,18 @@ test('technical questions retain the correct archive report without creating a g
   const provider = async (url,{ body }) => {
     const { messages } = JSON.parse(body);
     const input = JSON.parse(messages.at(-1).content.at(-1).text);
-    const files = Object.fromEntries(input.project.files.map(file => [file.path,file.findings]));
-    assert.match(files['index.php'],/action=lemon\.php/);
-    assert.match(files['lemon.php'],/3 _POST phone/);
-    assert.match(files['lemon.php'],/4 curl_init/);
-    assert.match(files['lemon.php'],/5 opsvault_log lead.sent/);
-    assert.match(files['lemon.php'],/6 header success\.php/);
+    const files = Object.fromEntries(input.workspace.files.map(file => [file.path,file.code]));
+    assert.match(files['index.php'],/action="lemon\.php"/);
+    assert.match(files['lemon.php'],/_POST\["phone"\]/);
+    assert.match(files['lemon.php'],/curl_init/);
+    assert.match(files['lemon.php'],/opsvault_log\("lead.sent"\)/);
+    assert.match(files['lemon.php'],/Location: success\.php/);
     assert.match(files['form.js'],/addEventListener/);
-    assert.doesNotMatch(body,/PRIVATE_|config\.php|private\.log/);
+    assert.doesNotMatch(body,/PRIVATE_|private\.log/);
     return Response.json({ choices:[{ message:{ content:JSON.stringify({ reply:'Разбор формы' }) } }] });
   };
-  const first = await studio(db,provider).send('owner',{ prompt:'Куда идёт заявка?',file:{ zip:true,data } },'FAKE_KEY');
-  const second = await studio(db,provider).send('owner',{
+  const first = await studio(db,provider,storageKey).send('owner',{ prompt:'Куда идёт заявка?',file:{ zip:true,data } },'FAKE_KEY');
+  const second = await studio(db,provider,storageKey).send('owner',{
     chat:first.chat, parent:first.turns[0].sourceId, prompt:'Что с логами?'
   },'FAKE_KEY');
   assert.deepEqual(second.turns.map(turn => turn.ready),[0,0]);
