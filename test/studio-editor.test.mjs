@@ -146,3 +146,25 @@ test('multiple photos and a ZIP keep their order and separate contents after reo
   await assert.rejects(chats.send('owner',{ prompt:'Архивы',files:[files[1],files[1]] },'FAKE_KEY'),/отдельным/);
   db.close();
 });
+
+test('screenshot and ZIP accept technical instructions and an empty caption', async () => {
+  const db = new DatabaseSync(':memory:');
+  const files = [
+    { name:'screen.png',data:await image('green') },
+    { name:'site.zip',zip:true,data:encode(zip({ 'index.html':encode('<main>Test</main>') })) }
+  ];
+  const requests = [];
+  const chats = studio(db,async (url,{ body }) => {
+    const content = JSON.parse(body).messages.at(-1).content;
+    assert.ok(content.some(item => item.type === 'image_url'));
+    const input = JSON.parse(content.at(-1).text);
+    assert.equal(input.workspace.entry,'index.html');
+    requests.push(input.request);
+    return answer({ reply:'Разбор' });
+  },key);
+  const prompt = 'Сравни экран и offerId 1234567890 по https://example.org/?utm_medium=12345678, файл codex-clipboard-55259629-a1b4-4b24-99ce-191e8006aec1.jpg';
+  await chats.send('owner',{ files,prompt },'FAKE_KEY');
+  await chats.send('owner',{ files,prompt:'  ' },'FAKE_KEY');
+  assert.deepEqual(requests,[prompt,'Изучи вложения и опиши их содержимое.']);
+  db.close();
+});

@@ -61,3 +61,20 @@ test('stop aborts the matching upstream request and leaves history intact', asyn
   assert.equal(ops.journal(admin).events[0].status,'cancelled');
   db.close();
 });
+
+test('prompt errors are distinct in the journal and never include the rejected text', async () => {
+  const db = new DatabaseSync(':memory:');
+  const ops = studioOps(db,{ OPENROUTER_API_KEY:fakeKey() });
+  const chats = studio(db,async () => assert.fail('Unexpected provider request'));
+  for (const [prompt,reason] of [
+    ['', 'prompt_empty'], ['x'.repeat(4001),'prompt_length'], [fakeKey(),'prompt_credential'],
+    ['https://example.org/?api_key=SECRET_VALUE','prompt_credential'],
+    ['buyer@example.org','prompt_email'], ['+1 202 555 0123','prompt_phone']
+  ]) {
+    await assert.rejects(ops.generate(member,{ prompt },chats,signal()),{ status:400 });
+    const journal = ops.journal(admin);
+    assert.ok(journal.events.some(event => event.reason === reason));
+    if (prompt) assert.ok(!JSON.stringify(journal).includes(prompt));
+  }
+  db.close();
+});
