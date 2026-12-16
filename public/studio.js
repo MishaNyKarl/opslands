@@ -66,7 +66,7 @@ function render(selected) {
   $('#versions').replaceChildren();
   if (!turns.length) {
     const intro = element('div', '', 'intro');
-    intro.append(element('h2','Какой ленд соберём?'), element('p','Укажите продукт, страну, язык и условия оффера. Можно приложить текст из ZIP или скриншот для DeepSeek.'));
+    intro.append(element('h2','Что сделаем с лендингом?'), element('p','Прикрепите ZIP, чтобы разобрать код и путь заявки. Можно задать вопрос, создать страницу или изменить выбранную версию.'));
     messages.append(intro);
   }
   const numbers = new Map();
@@ -231,7 +231,7 @@ $('#composer').onsubmit = async event => {
   if (loading) return;
   loading = true;
   $('#error').hidden = true;
-  const prompt = $('textarea').value.trim() || (selectedFile ? 'Опиши этот референс без изменений.' : '');
+  const prompt = $('textarea').value.trim() || (selectedFile ? 'Разбери структуру вложения и объясни, как оно устроено.' : '');
   const parent = version;
   const question = userMessage(prompt,selectedFile);
   const pending = element('p','DeepSeek готовит ответ…','pending');

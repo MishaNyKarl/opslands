@@ -85,3 +85,35 @@ test('a descriptive reply preserves a private, selectable ZIP source for the nex
   assert.equal(second.turns[1].attachment,null);
   db.close();
 });
+
+test('technical questions retain the correct archive report without creating a generated page', async () => {
+  const db = new DatabaseSync(':memory:');
+  const encode = value => Buffer.from(value).toString('base64');
+  const data = zip({
+    'index.php':encode('<form action="lemon.php" method="post"><input name="phone"><input type="hidden" name="offer" value="PRIVATE_VALUE"></form><script src="form.js"></script>'),
+    'lemon.php':encode('<?php\n$token="PRIVATE_SECRET";\n$phone=$_POST["phone"];\n$ch=curl_init("https://sendmelead.com/api/v3/lead/add");\nopsvault_log("lead.sent");\nheader("Location: success.php");'),
+    'form.js':encode('form.addEventListener("submit",handler);'),
+    'success.php':encode('<h1>Thanks</h1>'),
+    'private.log':encode('PRIVATE_LOG'),
+    'config.php':encode('<?php $password="PRIVATE_PASSWORD";')
+  }).toString('base64');
+  const provider = async (url,{ body }) => {
+    const { messages } = JSON.parse(body);
+    const input = JSON.parse(messages.at(-1).content.at(-1).text);
+    const files = Object.fromEntries(input.project.files.map(file => [file.path,file.findings]));
+    assert.match(files['index.php'],/action=lemon\.php/);
+    assert.match(files['lemon.php'],/3 _POST phone/);
+    assert.match(files['lemon.php'],/4 curl_init/);
+    assert.match(files['lemon.php'],/5 opsvault_log lead.sent/);
+    assert.match(files['lemon.php'],/6 header success\.php/);
+    assert.match(files['form.js'],/addEventListener/);
+    assert.doesNotMatch(body,/PRIVATE_|config\.php|private\.log/);
+    return Response.json({ choices:[{ message:{ content:JSON.stringify({ reply:'Разбор формы' }) } }] });
+  };
+  const first = await studio(db,provider).send('owner',{ prompt:'Куда идёт заявка?',file:{ zip:true,data } },'FAKE_KEY');
+  const second = await studio(db,provider).send('owner',{
+    chat:first.chat, parent:first.turns[0].sourceId, prompt:'Что с логами?'
+  },'FAKE_KEY');
+  assert.deepEqual(second.turns.map(turn => turn.ready),[0,0]);
+  db.close();
+});
