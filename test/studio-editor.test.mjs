@@ -86,7 +86,9 @@ test('reject ambiguous edits, traversal and partial mutations', async () => {
   const context = codeContext(long,'read');
   const { path,next } = context.input.files[0];
   assert.ok(next);
-  assert.match(context.read({path,offset:next}).code,/END$/);
+  let part = context.read({path,offset:next});
+  while (part.next) part = context.read({path,offset:part.next});
+  assert.match(part.code,/END$/);
 });
 
 test('text-only provider can place an attached image using paths and PHP in the prompt', async () => {
@@ -177,4 +179,92 @@ test('minified code can be read on demand or explicitly included by path', () =>
   assert.equal(code.length,512);
   assert.equal(code + ctx.read({ path,offset:next }).code,script);
   assert.equal(codeContext(project,'Проверь app.min.js').input.files[0].code,script);
+});
+
+test('anchors disambiguate repeated blocks and preserve CRLF outside and inside the edit', async () => {
+  const page = 'top\r\nBuy\r\nfooter\r\nBuy\r\n';
+  const base = { entry:'index.html', files:{ 'index.html':encode(page) } };
+  const change = { op:'replace',path:'index.html',find:'Buy\n',before:'footer\n',text:'New\nBuy\n' };
+  const edited = await editProject(base,[change],[],signal);
+  assert.equal(decode(edited.files['index.html']),'top\r\nBuy\r\nfooter\r\nNew\r\nBuy\r\n');
+  await assert.rejects(editProject(base,[{...change,before:''}],[],signal),{ diagnostic:'edit_ambiguous' });
+  await assert.rejects(editProject(base,[{...change,find:'absent'}],[],signal),{ diagnostic:'edit_missing' });
+  assert.equal(decode(base.files['index.html']),page);
+});
+
+test('targeted repairs see masked current fragments, then a second batch commits one combined version', async () => {
+  const db = new DatabaseSync(':memory:');
+  const path = 'fu/index.php';
+  const original = '<?php $token="KEEP_SECRET"; ?><h1>Hello</h1><p>Buy</p><footer>Buy</footer>';
+  const file = { zip:true,data:encode(zip({ [path]:encode(original),'fu/other.txt':encode('UNRELATED_CONTENT') })) };
+  let call = 0;
+  const event = {};
+  const chats = studio(db,async (url,{ body }) => {
+    const { messages } = JSON.parse(body);
+    const last = messages.at(-1).content;
+    assert.doesNotMatch(body,/KEEP_SECRET/);
+    switch (++call) {
+      case 1:
+        return answer({ reply:'Первый этап',more:'Добавить fu/theme.css',edits:[
+          { op:'replace',path,find:'Hola',text:'Hi' },
+          { op:'replace',path,find:'Buy',text:'Order' }
+        ] });
+      case 2:
+        assert.doesNotMatch(body,/UNRELATED_CONTENT/);
+        assert.equal(JSON.parse(last).reason,'missing');
+        return answer({ find:'Hello',text:'Hi' });
+      case 3:
+        assert.equal(JSON.parse(last).reason,'ambiguous');
+        assert.match(last,/<h1>Hi/);
+        return answer({ find:'Buy',text:'Order',before:'<footer>' });
+      case 4:
+        assert.match(last,/<footer>Order/);
+        return answer({ reply:'Готово',edits:[{ op:'create',path:'fu/theme.css',text:'p{color:red}' }] });
+      default: assert.fail('Unexpected extra request');
+    }
+  },key);
+  const { turns } = await chats.send('owner',{ file,prompt:'Измени заголовок и кнопку в подвале, добавь CSS' },'FAKE_KEY',{ event });
+  assert.equal(turns.length,1);
+  assert.equal(call,4);
+  assert.deepEqual(event.repairs,[{reason:'missing',fixed:true},{reason:'ambiguous',fixed:true}]);
+  assert.deepEqual(turns[0].changes.sort(),[path,'fu/theme.css']);
+  assert.equal(decode(chats.version('owner',turns[0].sourceId).workspace.files[path]),original);
+  const files = chats.version('owner',turns[0].id).workspace.files;
+  assert.match(decode(files[path]),/<h1>Hi<\/h1><p>Buy<\/p><footer>Order/);
+  assert.ok(files['fu/theme.css']);
+  db.close();
+});
+
+test('failed continuation cannot overwrite a different block or save an incomplete version', async () => {
+  const db = new DatabaseSync(':memory:');
+  const file = { zip:true,data:encode(zip({ 'index.html':encode('<p>A B B</p>') })) };
+  const edit = find => ({ op:'replace',path:'index.html',find,text:'X' });
+  const results = [{ reply:'Исходник' },{ reply:'Часть',edits:[edit('A')],more:'Измени B' },
+    { reply:'Финал',edits:[edit('B')] },{ find:'X',text:'Y' }];
+  const chats = studio(db,async () => answer(results.shift()),key);
+  const { chat,turns } = await chats.send('owner',{ file,prompt:'Изучи' },'FAKE_KEY');
+  const parent = turns[0].sourceId;
+  await assert.rejects(chats.send('owner',{ chat,parent,prompt:'Поменяй' },'FAKE_KEY'),{ diagnostic:'edit_ambiguous' });
+  assert.equal(chats.history('owner',chat).length,1);
+  assert.equal(decode(chats.version('owner',parent).workspace.files['index.html']),'<p>A B B</p>');
+  db.close();
+});
+
+test('context overflow shrinks code once while retaining the attached screenshot', async () => {
+  const db = new DatabaseSync(':memory:');
+  const files = [
+    { zip:true,data:encode(zip({ 'index.html':encode('x '.repeat(50000)) })) },
+    { name:'image.png',data:await image('green') }
+  ];
+  const lengths = [];
+  const chats = studio(db,async (url,{ body }) => {
+    const content = JSON.parse(body).messages.at(-1).content;
+    assert.ok(content.some(item => item.type === 'image_url'));
+    lengths.push(JSON.parse(content.at(-1).text).workspace.files[0].code.length);
+    if (lengths.length === 1) return Response.json({ error:{ message:'Maximum context length exceeded' } },{ status:400 });
+    return answer({ reply:'OK' });
+  },key);
+  await chats.send('owner',{ files,prompt:'Изучи' },'FAKE_KEY');
+  assert.deepEqual(lengths,[80000,32000]);
+  db.close();
 });

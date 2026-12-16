@@ -536,14 +536,20 @@ function showEvents() {
       'Этап':stages[event.stage],'Причина':event.reason,'Модель':event.model,
       'HTTP':event.http,'Код OpenRouter':event.providerCode,'ID OpenRouter':event.generation,
       'Завершение':event.finish,'Токены всего':event.tokens,
-      'Повтор после обрыва':event.lengthRetry && 'Да','Вложение':event.file && event.file + ' · ' + event.bytes + ' Б',
+      'Сокращение контекста':event.compacted && 'Да','Частей правки':event.batch,'Повтор после обрыва':event.lengthRetry && 'Да',
+      'Вложение':event.file && event.file + ' · ' + event.bytes + ' Б',
       'Ревизия':event.revision
     };
     for (const [label,value] of Object.entries(fields)) {
       if (value) details.append(element('div',label + ' — ' + value));
     }
+    for (const repair of event.repairs || []) {
+      const problem = repair.reason === 'missing' ? 'Фрагмент отсутствует' : 'Несколько совпадений';
+      details.append(element('div',problem + (repair.fixed ? ' · исправлено' : ' · исправление не подтверждено')));
+    }
+    const purposes = { edit:'задача',read:'чтение',repair:'исправление',continue:'следующая часть' };
     for (const [index,attempt] of (event.attempts || []).entries()) {
-      const summary = ['Ответ ' + (index + 1),attempt.finish, 'вход ' + (attempt.input ?? '—'),
+      const summary = ['Ответ ' + (index + 1),purposes[attempt.purpose],attempt.finish, 'вход ' + (attempt.input ?? '—'),
         'выход ' + (attempt.output ?? '—') + ' из ' + attempt.limit,attempt.generation];
       details.append(element('div',summary.filter(Boolean).join(' · ')));
     }
