@@ -1,7 +1,7 @@
 import { studioJobs } from './lib/studio-jobs.mjs';
 import { livePolicy, livePreview } from './lib/studio-live.mjs';
 import { formatReplies } from './lib/studio-markdown.mjs';
-import { landingGroups, previewOwner } from './lib/landings.mjs';
+import { landingGroups, previewOwner, readDialog } from './lib/landings.mjs';
 import { studioOps } from './lib/studio-ops.mjs';
 import { studio, renderPage, exportPage } from './lib/studio.mjs';
 import http from 'node:http';
@@ -124,7 +124,7 @@ const server = http.createServer(async (req, res) => {
       catch { res.writeHead(302, { Location: '/?opsvault=error', 'Cache-Control': 'no-store' }); }
       return res.end();
     }
-    if (user && (path.startsWith('/preview/') || path.startsWith('/api/') && path !== '/api/auth/logout')) { await sso.authorize(user, req, req.method !== 'GET' || path === '/api/studio/journal' || path === '/api/studio/landings' || path.endsWith('/preview')); req.opsUser = user; }
+    if (user && (path.startsWith('/preview/') || path.startsWith('/api/') && path !== '/api/auth/logout')) { await sso.authorize(user, req, req.method !== 'GET' || path === '/api/studio/journal' || path === '/api/studio/dialog' || path === '/api/studio/landings' || path.endsWith('/preview')); req.opsUser = user; }
     if (path === '/api/auth/me' && req.method === 'GET') return json(res, { user: user ? { ...publicUser(user), sessionMode: req.opsSession.mode } : null, needsSetup: false, ssoEnabled: sso.enabled(), ssoJitEnabled: sso.jitEnabled(), revision: releaseRevision });
     if (path === '/auth/opsvault/logout' && req.method === 'POST') { if (!user) return json(res, { error: 'Войдите в аккаунт' }, 401); await body(req); await sso.globalLogout(req, res, user); return json(res, { ok: true }); }
     if ((path.startsWith('/api/') || path.startsWith('/preview/')) && !user) return json(res, { error: 'Войдите в учетную запись' }, 401);
@@ -169,6 +169,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (path === '/api/studio/landings' && req.method === 'GET') {
       return json(res,{ groups:landingGroups(db,user) });
+    }
+    if (path === '/api/studio/dialog' && req.method === 'GET') {
+      res.setHeader('Cache-Control','no-store');
+      return json(res,formatReplies({ turns:readDialog(db,user,chats,url.searchParams) }));
     }
     const studioRoute = path.match(/^\/api\/studio\/([a-f0-9-]+)\/(history|preview|zip)$/);
     if (studioRoute) {

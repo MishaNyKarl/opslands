@@ -12,6 +12,7 @@
     "node": ">=24"
   },
   "dependencies": {
+    "franc-min": "6.2.0",
     "jose": "6.2.12",
     "markdown-it": "15.1.0",
     "openid-client": "^6.8.8",

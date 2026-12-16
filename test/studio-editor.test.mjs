@@ -268,3 +268,18 @@ test('context overflow shrinks code once while retaining the attached screenshot
   assert.deepEqual(lengths,[80000,32000]);
   db.close();
 });
+
+test('empty continuation retries against already edited files and saves only the final version', async t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const path = 'index.html';
+  const file = { zip:true,data:encode(zip({ [path]:encode('<p>A B</p>') })) };
+  const op = find => ({ op:'replace',path,find,text:'X' });
+  const results = [{ reply:'Часть 1',edits:[op('A')],more:'Замени B' },
+    { reply:'Продолжу' },{ reply:'Готово',edits:[op('B')] }];
+  const chats = studio(db,async () => answer(results.shift()),key);
+  const { turns } = await chats.send('owner',{ file,prompt:'Замени обе буквы' },'FAKE_KEY');
+  assert.equal(turns.length,1);
+  assert.equal(decode(chats.version('owner',turns[0].id).workspace.files[path]),'<p>X X</p>');
+  assert.equal(decode(chats.version('owner',turns[0].sourceId).workspace.files[path]),'<p>A B</p>');
+});

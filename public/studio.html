@@ -39,6 +39,9 @@
       <button id="jobAction" hidden>К задаче</button>
     </div>
     <form id="composer">
+      <label id="baseChoice" hidden>Править
+        <select id="editBase" aria-label="Версия для следующей правки"></select>
+      </label>
       <div id="attached" aria-live="polite" hidden>
         <div id="attachmentPreview"></div>
         <small id="fileCount"></small>
@@ -111,6 +114,10 @@
     <thead><tr><th>Время</th><th>Пользователь</th><th>Операция</th><th>Ключ</th><th>Результат</th><th>Подробности</th></tr></thead>
     <tbody></tbody>
   </table></div>
+</dialog>
+<dialog id="conversation" aria-label="Диалог студии">
+  <form method="dialog"><strong>Диалог · только чтение</strong><button>Закрыть</button></form>
+  <div id="transcript"></div>
 </dialog>
 <dialog id="prepareInfo">
   <h2>Проработать ленд</h2>

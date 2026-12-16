@@ -50,11 +50,13 @@ let collapsed = narrow.matches;
 let scriptsEnabled = true;
 
 function loadPreview() {
-  const frame = $('iframe');
+  const previous = $('iframe');
   const url = $('#open').href;
-  if (frame.src === url) return;
+  if (previous.src === url) return;
+  const frame = previous.cloneNode(false);
   frame.setAttribute('sandbox',!$('#live').hidden && scriptsEnabled ? 'allow-scripts' : '');
   frame.src = url;
+  previous.replaceWith(frame);
 }
 $('#live').onclick = () => {
   scriptsEnabled = !scriptsEnabled;
@@ -171,6 +173,74 @@ function preview(id, explicit = false) {
   }
 }
 
+function dialogButton(params) {
+  const button = element('button','Открыть диалог');
+  button.type = 'button';
+  button.onclick = async () => {
+    const modal = $('#conversation');
+    const list = $('#transcript');
+    const loading = element('small','Загрузка…');
+    list.replaceChildren(loading);
+    modal.onclose = () => list.replaceChildren();
+    modal.showModal();
+    try {
+      const result = await request('/api/studio/dialog?' + new URLSearchParams(params));
+      if (!loading.isConnected) return;
+      if (!result.turns.length) {
+        loading.textContent = 'Нет сохранённых сообщений.';
+        return;
+      }
+      loading.remove();
+      renderTurns(list,result.turns,true);
+      list.scrollTop = 0;
+    } catch (error) { loading.textContent = error.message; }
+  };
+  return button;
+}
+
+function renderTurns(messages,turns,readonly) {
+  const numbers = new Map();
+  function addVersion(id,source = false,filename = '') {
+    numbers.set(id,numbers.size + 1);
+    const label = 'Версия ' + numbers.size + (source ? ' · Оригинал' + (filename ? ' · ' + filename : '') : ' · Правки');
+    if (readonly) {
+      const link = element('a',label + ' ↗');
+      link.href = '/api/studio/' + id + '/preview?js=1';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      messages.append(link);
+      return;
+    }
+    const button = element('button',label,source ? 'origin' : '');
+    button.dataset.version = id;
+    button.onclick = () => preview(id,true);
+    messages.append(button);
+    $('#versions').prepend(new Option(label,id));
+  }
+  for (const turn of turns) {
+    if (readonly) messages.append(element('small',new Date(turn.created).toLocaleString('ru-RU')));
+    if (!turn.sourceId && turn.parent && numbers.has(turn.parent)) messages.append(element('small','На основе версии ' + numbers.get(turn.parent)));
+    messages.append(userMessage(turn.prompt,turn.attachments || (turn.attachment ? [turn.attachment] : [])));
+    if (turn.sourceId) addVersion(turn.sourceId,true,turn.attachment?.name);
+    const reply = element('div','','reply');
+    // Only the server-rendered Markdown field may contain markup.
+    if (turn.replyHtml) reply.innerHTML = turn.replyHtml;
+    else reply.textContent = turn.reply;
+    messages.append(reply);
+    if (turn.ready) {
+      if (turn.sourceId) messages.append(element('small','На основе версии ' + numbers.get(turn.sourceId)));
+      addVersion(turn.id);
+    }
+    if (!turn.ready && numbers.size) messages.append(element('small','Файлы без изменений'));
+    if (turn.changes?.length) {
+      const changes = element('details','','changes');
+      changes.append(element('summary','Изменённые файлы · ' + turn.changes.length));
+      for (const path of turn.changes) changes.append(element('div',path));
+      messages.append(changes);
+    }
+  }
+}
+
 function render(selected) {
   const messages = $('#messages');
   messages.replaceChildren();
@@ -181,34 +251,12 @@ function render(selected) {
       element('small','Код и изображения передаются в OpenRouter. Удалите ключи и персональные данные перед загрузкой.'));
     messages.append(intro);
   }
-  const numbers = new Map();
-  function addVersion(id,source = false,filename = '') {
-    numbers.set(id,numbers.size + 1);
-    const label = 'Версия ' + numbers.size + (source ? ' · ' + (filename || 'Исходник') : '');
-    const button = element('button',label);
-    button.dataset.version = id;
-    button.onclick = () => preview(id,true);
-    messages.append(button);
-    $('#versions').prepend(new Option(label,id));
-  }
-  for (const turn of turns) {
-    if (turn.parent) messages.append(element('small','На основе версии ' + numbers.get(turn.parent)));
-    messages.append(userMessage(turn.prompt,turn.attachments || (turn.attachment ? [turn.attachment] : [])));
-    if (turn.sourceId) addVersion(turn.sourceId,true,turn.attachment?.name);
-    const reply = element('div','','reply');
-    // Only the server-rendered Markdown field may contain markup.
-    if (turn.replyHtml) reply.innerHTML = turn.replyHtml;
-    else reply.textContent = turn.reply;
-    messages.append(reply);
-    if (turn.ready) addVersion(turn.id);
-    if (turn.changes?.length) {
-      const changes = element('details','','changes');
-      changes.append(element('summary','Изменённые файлы · ' + turn.changes.length));
-      for (const path of turn.changes) changes.append(element('div',path));
-      messages.append(changes);
-    }
-  }
-  preview(selected || $('#versions').options[0]?.value || '');
+  renderTurns(messages,turns,false);
+  const options = Array.from($('#versions').options);
+  $('#editBase').replaceChildren(new Option('Последнюю · версия ' + numbers.size,''),
+    ...options.slice(1).map(option => new Option(option.text,option.value)));
+  $('#baseChoice').hidden = options.length < 2;
+  preview(selected || options[0]?.value || '');
   messages.scrollTop = messages.scrollHeight;
   for (const button of $('nav').children) button.classList.toggle('selected',button.dataset.chat === chat);
 }
@@ -282,6 +330,7 @@ function refreshFiles() {
   list.replaceChildren();
   $('textarea').required = !selectedFiles.length;
   $('#attached').hidden = !selectedFiles.length;
+  $('#baseChoice').hidden = $('#versions').options.length < 2 || selectedFiles.some(item => item.zip);
   const total = selectedFiles.reduce((sum,item) => sum + item.size,0);
   $('#fileCount').textContent = 'Файлов ' + selectedFiles.length + ' · ' + units.format(total / 1048576) + ' из 20 МБ';
   for (const item of selectedFiles) {
@@ -378,11 +427,11 @@ function generating(value) {
 }
 
 function statusText(job) {
-  const purpose = { edit:'DeepSeek готовит ответ', read:'Читаю исходники', repair:'Уточняю место правки', continue:'Продолжаю правки' };
+  const purpose = { translate:'Перевожу текст страницы', edit:'DeepSeek готовит ответ', read:'Читаю исходники', repair:'Уточняю место правки', continue:'Продолжаю правки' };
   const labels = { queued:'Задача принята', validation:'Проверяю запрос', reference:'Разбираю вложения',
     openrouter:purpose[job.purpose] || 'Запрашиваю модель', page:'Проверяю изменения', save:'Сохраняю результат' };
   const seconds = Math.max(0,Math.floor((Date.now() - job.started)/1000));
-  return [labels[job.stage] || 'Обрабатываю задачу',job.batch && 'часть ' + job.batch,
+  return [labels[job.stage] || 'Обрабатываю задачу',job.batch && 'часть ' + job.batch + (job.parts ? ' из ' + job.parts : ''),
     job.call && 'запрос ' + job.call,Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0')].filter(Boolean).join(' · ');
 }
 
@@ -426,6 +475,7 @@ async function openResult(job,local) {
     clearFiles();
     render(ok ? job.version : job.parent);
     if (draft) {
+      if (draft.parent && Array.from($('#editBase').options).some(o => o.value === draft.parent)) $('#editBase').value = draft.parent;
       $('textarea').value = draft.prompt;
       addFiles(files);
     }
@@ -516,14 +566,14 @@ $('#composer').onsubmit = async event => {
   const question = userMessage(prompt,selectedFiles);
   $('#jobAction').onclick = null;
   const pending = { prompt,attachments:selectedFiles.map(item => ({ name:item.name,size:item.size,image:!item.zip })) };
-  const current = { task,origin:chat,question,pending,local:{ prompt,originals:selectedFiles.map(item => item.file) } };
+  const current = { task,origin:chat,question,pending,local:{ prompt,parent:$('#editBase').value,originals:selectedFiles.map(item => item.file) } };
   generation = current;
   generating(true);
   $('#jobLabel').textContent = 'Загружаю задачу…';
   $('#jobNote').textContent = 'Дождитесь подтверждения перед закрытием вкладки.';
   $('#messages').append(question);
   question.scrollIntoView({ block:'nearest' });
-  const parent = version;
+  const parent = $('#editBase').value || null;
   let submitted = false;
   try {
     const files = await Promise.all(current.local.originals.map(attachment));
@@ -664,8 +714,9 @@ function showEvents() {
     const details = element('details');
     const duration = event.duration == null ? '' : ' · ' + event.duration + ' мс';
     details.append(element('summary',event.id.slice(0,8) + ' · ' + stages[event.stage] + duration));
+    if (event.chat && event.owner) details.append(dialogButton({ chat:event.chat,owner:event.owner }));
     const fields = {
-      'ID запроса':event.id,'ID пользователя':event.owner,'Чат':event.chat,'Ответ':event.turn,
+      'ID запроса':event.id,'ID пользователя':event.owner,'Чат':event.chat,'Ответ':event.turn,'Базовая версия':event.base,'Язык главной страницы':event.language,
       'Этап':stages[event.stage],'Причина':event.reason,'Модель':event.model,
       'HTTP':event.http,'Код OpenRouter':event.providerCode,'ID OpenRouter':event.generation,
       'Завершение':event.finish,'Токены всего':event.tokens,
@@ -680,7 +731,7 @@ function showEvents() {
       const problem = repair.reason === 'missing' ? 'Фрагмент отсутствует' : 'Несколько совпадений';
       details.append(element('div',problem + (repair.fixed ? ' · исправлено' : ' · исправление не подтверждено')));
     }
-    const purposes = { edit:'задача',read:'чтение',repair:'исправление',continue:'следующая часть' };
+    const purposes = { translate:'перевод', edit:'задача',read:'чтение',repair:'исправление',continue:'следующая часть' };
     for (const [index,attempt] of (event.attempts || []).entries()) {
       const summary = ['Ответ ' + (index + 1),purposes[attempt.purpose],attempt.finish, 'вход ' + (attempt.input ?? '—'),
         'выход ' + (attempt.output ?? '—') + ' из ' + attempt.limit,attempt.generation];
@@ -792,6 +843,7 @@ async function showLandings(admin) {
         const summary = element('summary',group.title);
         summary.append(element('small',' · ' + group.versions.length));
         panel.append(summary);
+        if (admin && !group.versions[0].entry) panel.append(dialogButton({ version:group.versions[0].id }));
         for (const item of group.versions.slice().reverse()) {
           const label = 'Версия ' + item.number + (item.source ? ' · Исходник' : '');
           const button = element('button',label);

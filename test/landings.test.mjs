@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { studio } from '../lib/studio.mjs';
-import { landingGroups, previewOwner } from '../lib/landings.mjs';
+import { landingGroups, previewOwner, readDialog } from '../lib/landings.mjs';
 
 test('landings group source and revisions without exposing other buyers chats', () => {
   const db = new DatabaseSync(':memory:');
@@ -32,5 +32,11 @@ test('landings group source and revisions without exposing other buyers chats', 
   assert.equal(chats.version(previewOwner(db,admin,'d'),'d').page.title,'Other');
   assert.throws(() => chats.version(previewOwner(db,buyer,'d'),'d'));
   assert.deepEqual(chats.history(admin.id,'thread'),[]);
+  const byVersion = new URLSearchParams({ version:'src' });
+  const byJournal = new URLSearchParams({ owner:'two',chat:'thread2' });
+  assert.deepEqual(readDialog(db,admin,chats,byVersion).map(t => t.id),['a','b','c']);
+  assert.equal(readDialog(db,admin,chats,byJournal)[0].prompt,'private');
+  assert.throws(() => readDialog(db,buyer,chats,byJournal),{ status:403 });
+  assert.throws(() => readDialog(db,buyer,chats,byVersion),{ status:403 });
   db.close();
 });

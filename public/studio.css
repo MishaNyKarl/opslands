@@ -180,3 +180,13 @@ main.resizing iframe{pointer-events:none}
 #jobStatus.running #jobLabel:before{content:"";display:inline-block;width:10px;height:10px;border:2px solid #addecf;border-top-color:#096951;border-radius:50%;margin-right:7px;vertical-align:-2px;animation:job-spin 1s linear infinite}
 @keyframes job-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#jobStatus.running #jobLabel:before{animation:none}}
+
+#baseChoice{display:flex;align-items:center;gap:8px;margin-bottom:8px;color:#52666a;font-size:12px}
+#editBase{min-width:0;flex:1;padding:6px;color:#096951;text-overflow:ellipsis}
+#messages .origin{background:#eef3f3;color:#234346}
+#conversation{width:min(820px,95vw);padding:18px}
+#conversation form{display:flex;justify-content:space-between;align-items:center}
+#transcript{display:flex;flex-direction:column;align-items:flex-start;gap:12px;max-height:72dvh;overflow:auto;overflow-wrap:anywhere;padding:12px}
+#transcript>*{flex:none;max-width:100%}
+#transcript .user p{white-space:pre-wrap;margin:0}
+#transcript .reply>*+*{margin-top:.8em}
