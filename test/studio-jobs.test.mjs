@@ -101,7 +101,7 @@ test('interruption restores the encrypted draft without another paid request', a
 });
 
 test('deleting a thread removes its drafts and versions but preserves shared files', async t => {
-  const { db,chats } = setup(t,answer);
+  const { db,chats } = setup(t,async () => answer());
   const file = { name:'index.html',data:Buffer.from('<p>Shared</p>').toString('base64') };
   const create = () => chats.send(user.id,{ prompt:'Посмотри',file },'FAKE_KEY');
   const a = await create(), b = await create();
