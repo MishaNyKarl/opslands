@@ -78,3 +78,32 @@ test('prompt errors are distinct in the journal and never include the rejected t
   }
   db.close();
 });
+
+test('length triggers one compact retry, keeps token counts and never saves partial replies', async () => {
+  const db = new DatabaseSync(':memory:');
+  const ops = studioOps(db,{ OPENROUTER_API_KEY:fakeKey() });
+  const calls = [];
+  const chats = studio(db,async (url,{ body }) => {
+    calls.push(JSON.parse(body));
+    const done = calls.length === 2;
+    const content = done ? '{"reply":"Готово"}' : calls.length === 1 ? '{"reply":"PARTIAL' : '{"reply":"PARTIAL"}';
+    return Response.json({ id:'gen-' + calls.length, usage:{ prompt_tokens:30,completion_tokens:10,total_tokens:40 },
+      choices:[{ finish_reason:done ? 'stop' : 'length', message:{ content } }] });
+  });
+  const send = () => ops.generate(member,{ prompt:'Проверь код' },chats,signal());
+  const result = await send();
+  assert.equal(calls.length,2);
+  assert.ok(calls[0].max_tokens > 6000);
+  assert.ok(calls[1].max_tokens > calls[0].max_tokens);
+  assert.doesNotMatch(JSON.stringify(calls[1]),/PARTIAL/);
+  assert.deepEqual(result.turns.map(t => t.reply),['Готово']);
+  const event = ops.journal(admin).events[0];
+  assert.equal(event.tokens,80);
+  assert.deepEqual(event.attempts.map(a => [a.finish,a.input,a.output]),[['length',30,10],['stop',30,10]]);
+  await assert.rejects(send(),/лимиту токенов/);
+  assert.equal(calls.length,4);
+  assert.equal(chats.list(member.id).chats.length,1);
+  assert.ok(ops.journal(admin).events.some(e => e.reason === 'output_limit'));
+  assert.doesNotMatch(JSON.stringify(ops.journal(admin)),/PARTIAL/);
+  db.close();
+});

@@ -168,3 +168,13 @@ test('screenshot and ZIP accept technical instructions and an empty caption', as
   assert.deepEqual(requests,[prompt,'Изучи вложения и опиши их содержимое.']);
   db.close();
 });
+
+test('minified code can be read on demand or explicitly included by path', () => {
+  const script = 'x();'.repeat(1000);
+  const project = { entry:'index.html', files:{ 'index.html':encode('Test'), 'app.min.js':encode(script) } };
+  const ctx = codeContext(project,'Проверь форму');
+  const { code,next,path } = ctx.input.files.find(file => file.path === 'app.min.js');
+  assert.equal(code.length,512);
+  assert.equal(code + ctx.read({ path,offset:next }).code,script);
+  assert.equal(codeContext(project,'Проверь app.min.js').input.files[0].code,script);
+});

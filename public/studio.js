@@ -535,11 +535,17 @@ function showEvents() {
       'ID запроса':event.id,'ID пользователя':event.owner,'Чат':event.chat,'Ответ':event.turn,
       'Этап':stages[event.stage],'Причина':event.reason,'Модель':event.model,
       'HTTP':event.http,'Код OpenRouter':event.providerCode,'ID OpenRouter':event.generation,
-      'Завершение':event.finish,'Токены':event.tokens,'Вложение':event.file && event.file + ' · ' + event.bytes + ' Б',
+      'Завершение':event.finish,'Токены всего':event.tokens,
+      'Повтор после обрыва':event.lengthRetry && 'Да','Вложение':event.file && event.file + ' · ' + event.bytes + ' Б',
       'Ревизия':event.revision
     };
     for (const [label,value] of Object.entries(fields)) {
       if (value) details.append(element('div',label + ' — ' + value));
+    }
+    for (const [index,attempt] of (event.attempts || []).entries()) {
+      const summary = ['Ответ ' + (index + 1),attempt.finish, 'вход ' + (attempt.input ?? '—'),
+        'выход ' + (attempt.output ?? '—') + ' из ' + attempt.limit,attempt.generation];
+      details.append(element('div',summary.filter(Boolean).join(' · ')));
     }
     const cell = element('td');
     cell.append(details);
