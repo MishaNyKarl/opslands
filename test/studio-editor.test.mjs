@@ -110,3 +110,39 @@ test('text-only provider can place an attached image using paths and PHP in the 
   assert.equal(calls,3);
   db.close();
 });
+
+test('multiple photos and a ZIP keep their order and separate contents after reopening', async () => {
+  const db = new DatabaseSync(':memory:');
+  const files = [
+    { name:'photo.png',data:await image('red') },
+    { name:'site.zip',zip:true,data:encode(zip({ 'index.html':encode('<main>Test</main>') })) },
+    { name:'photo.png',data:await image('blue') }
+  ];
+  const provider = async (url,{ body }) => {
+    const content = JSON.parse(body).messages.at(-1).content;
+    assert.equal(content.filter(item => item.type === 'image_url').length,2);
+    assert.deepEqual(JSON.parse(content.at(-1).text).photos,[
+      { photo:1,name:'photo.png' },{ photo:2,name:'photo.png' }
+    ]);
+    return answer({ reply:'Готово',edits:[
+      { op:'photo',photo:2,path:'cover.png' },
+      { op:'photo',photo:1,path:'footer.png' }
+    ] });
+  };
+  const chats = studio(db,provider,key);
+  const { chat } = await chats.send('owner',{ prompt:'Добавь оба фото',files },'FAKE_KEY');
+  const reopened = studio(db,provider,key);
+  const [turn] = reopened.history('owner',chat);
+  assert.deepEqual(turn.attachments.map(item => item.name),files.map(item => item.name));
+  assert.equal(turn.attachment.name,'site.zip');
+  assert.notEqual(turn.attachments[0].thumbnail,turn.attachments[2].thumbnail);
+  const result = unzip(exportPage(reopened.version('owner',turn.id)));
+  const pixel = async path => (await sharp(Buffer.from(result[path],'base64')).raw().toBuffer()).subarray(0,3);
+  assert.deepEqual([...await pixel('cover.png')],[0,0,255]);
+  assert.deepEqual([...await pixel('footer.png')],[255,0,0]);
+  const source = reopened.version('owner',turn.sourceId).workspace;
+  assert.deepEqual(Object.keys(source.files),['index.html']);
+  await assert.rejects(editProject(source,[{ op:'photo',path:'x.png' }],[files[0].data,files[2].data],signal),/номер/);
+  await assert.rejects(chats.send('owner',{ prompt:'Архивы',files:[files[1],files[1]] },'FAKE_KEY'),/отдельным/);
+  db.close();
+});

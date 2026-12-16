@@ -66,15 +66,18 @@ dialog input{display:block;width:100%;padding:12px;border:1px solid #bac9c6;bord
 
 #chat{position:relative}
 #chat.dragging::after{
-  content:"Отпустите ZIP или скриншот";
+  content:"Отпустите ZIP и фото";
   position:absolute;inset:10px;display:grid;place-items:center;
   border:2px dashed #128669;border-radius:16px;background:#edfff8f2;
   color:#096951;font-weight:700;pointer-events:none;z-index:1
 }
-#attached,.attachment{display:flex;align-items:center;gap:10px;min-width:0}
-#attached{background:#f1f5f4;border-radius:12px;padding:8px;margin-bottom:10px}
-#attachmentPreview{flex:1;min-width:0}
-#clear{font-size:21px;padding:4px 10px}
+.attachment{display:flex;align-items:center;gap:10px;min-width:0}
+#attached{display:grid;gap:6px;min-width:0;background:#f1f5f4;border-radius:12px;padding:8px;margin-bottom:10px}
+#attachmentPreview{min-width:0;max-height:24dvh;overflow-y:auto;display:grid;gap:6px}
+#attachmentPreview .attachment{background:white;border-radius:8px;padding:5px}
+#fileCount{padding-left:6px}
+#messages button[data-version]{max-width:100%;overflow-wrap:anywhere}
+.removeFile{margin-left:auto;font-size:21px;padding:4px 10px}
 .attachment img,.zip{width:46px;height:46px;border-radius:8px;flex:none;object-fit:cover}
 .zip{display:grid;place-items:center;background:#d3eee3;color:#095541;font-size:12px;font-weight:700}
 .fileInfo{min-width:0;font-size:13px}
@@ -83,7 +86,7 @@ dialog input{display:block;width:100%;padding:12px;border:1px solid #bac9c6;bord
 #journalButton{text-align:left;font-size:13px;white-space:nowrap}
 #composer.busy,#composer.busy textarea{background:#edf0f1;color:#70797c}
 #composer.busy{border-color:#d6dcde;box-shadow:none}
-#composer.busy .file,#composer.busy #clear{opacity:.55;pointer-events:none}
+#composer.busy .file,#composer.busy .removeFile{opacity:.55;pointer-events:none}
 #stop{margin-left:auto;background:#12272a;color:white;border-radius:50%;width:42px;height:42px;padding:0;font:20px/1 system-ui}
 #stop:hover{background:#096951}
 #journal{width:min(1160px,96vw);max-height:92dvh;padding:20px}

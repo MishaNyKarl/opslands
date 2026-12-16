@@ -37,11 +37,11 @@
     <form id="composer">
       <div id="attached" aria-live="polite" hidden>
         <div id="attachmentPreview"></div>
-        <button type="button" id="clear" aria-label="Убрать файл">×</button>
+        <small id="fileCount"></small>
       </div>
       <textarea required maxlength="4000" rows="3" aria-label="Сообщение" placeholder="Задайте вопрос или опишите правку…"></textarea>
       <footer>
-        <label class="file"><input type="file" accept=".zip,.png,.jpg,.jpeg,.webp">＋ ZIP или скриншот</label>
+        <label class="file"><input type="file" multiple accept=".zip,.png,.jpg,.jpeg,.webp">＋ ZIP и фото</label>
         <button type="button" id="stop" hidden aria-label="Остановить генерацию" title="Остановить генерацию">■</button>
         <button class="primary" id="send">Отправить ↑</button>
       </footer>

@@ -177,14 +177,14 @@ function render(selected) {
   $('#versions').replaceChildren();
   if (!turns.length) {
     const intro = element('div', '', 'intro');
-    intro.append(element('h2','Что сделаем с лендингом?'), element('p','Загрузите ZIP и опишите правки. Чтобы вставить фото, приложите его к следующему сообщению и укажите место на странице.'),
+    intro.append(element('h2','Что сделаем с лендингом?'), element('p','Прикрепите ZIP и фото вместе или по очереди. Укажите, куда вставить каждое фото.'),
       element('small','Код и изображения передаются в OpenRouter. Удалите ключи и персональные данные перед загрузкой.'));
     messages.append(intro);
   }
   const numbers = new Map();
-  function addVersion(id,source = false) {
+  function addVersion(id,source = false,filename = '') {
     numbers.set(id,numbers.size + 1);
-    const label = 'Версия ' + numbers.size + (source ? ' · Исходник' : '');
+    const label = 'Версия ' + numbers.size + (source ? ' · ' + (filename || 'Исходник') : '');
     const button = element('button',label);
     button.dataset.version = id;
     button.onclick = () => preview(id,true);
@@ -193,8 +193,8 @@ function render(selected) {
   }
   for (const turn of turns) {
     if (turn.parent) messages.append(element('small','На основе версии ' + numbers.get(turn.parent)));
-    messages.append(userMessage(turn.prompt,turn.attachment));
-    if (turn.sourceId) addVersion(turn.sourceId,true);
+    messages.append(userMessage(turn.prompt,turn.attachments || (turn.attachment ? [turn.attachment] : [])));
+    if (turn.sourceId) addVersion(turn.sourceId,true,turn.attachment?.name);
     const reply = element('div','','reply');
     // Only the server-rendered Markdown field may contain markup.
     if (turn.replyHtml) reply.innerHTML = turn.replyHtml;
@@ -222,7 +222,7 @@ async function switchChat(id,selected) {
     chat = id;
     turns = result.turns;
     $('#composer').reset();
-    selectFile();
+    clearFiles();
     render(turns.some(turn => turn.sourceId === selected || (turn.ready && turn.id === selected)) ? selected : null);
   } catch (error) { report(error); }
   finally { loading = false; }
@@ -247,7 +247,7 @@ async function sidebar() {
 }
 
 const upload = $('[type=file]');
-let selectedFile = null;
+const selectedFiles = [];
 const units = new Intl.NumberFormat('ru-RU', { maximumFractionDigits:1 });
 
 function fileCard(file) {
@@ -270,35 +270,67 @@ function fileCard(file) {
   return card;
 }
 
-function userMessage(prompt,file) {
+function userMessage(prompt,files) {
   const message = element('div','','user');
-  if (file) message.append(fileCard(file));
+  for (const file of files) message.append(fileCard(file));
   message.append(element('p',prompt));
   return message;
 }
 
-function selectFile(file) {
-  upload.value = '';
-  if (file && (!/\.(zip|png|jpe?g|webp)$/i.test(file.name) || !file.size)) {
-    return report(Error('Выберите непустой ZIP, PNG, JPEG или WebP'));
-  }
-  if (file?.size > 20 * 1024 * 1024) return report(Error('Размер файла до 20 МБ'));
-  if (selectedFile?.thumbnail) URL.revokeObjectURL(selectedFile.thumbnail);
-  selectedFile = null;
-  $('textarea').required = !file;
-  $('#attached').hidden = !file;
-  $('#attachmentPreview').replaceChildren();
-  if (file) {
-    $('#error').hidden = true;
-    const thumbnail = /\.zip$/i.test(file.name) ? null : URL.createObjectURL(file);
-    selectedFile = { file, name:file.name, size:file.size, thumbnail };
-    $('#attachmentPreview').append(fileCard(selectedFile));
+function refreshFiles() {
+  const list = $('#attachmentPreview');
+  list.replaceChildren();
+  $('textarea').required = !selectedFiles.length;
+  $('#attached').hidden = !selectedFiles.length;
+  const total = selectedFiles.reduce((sum,item) => sum + item.size,0);
+  $('#fileCount').textContent = 'Файлов ' + selectedFiles.length + ' · ' + units.format(total / 1048576) + ' из 20 МБ';
+  for (const item of selectedFiles) {
+    const card = fileCard(item);
+    const remove = element('button','×','removeFile');
+    remove.type = 'button';
+    remove.setAttribute('aria-label','Убрать ' + item.name);
+    remove.onclick = () => {
+      if (loading) return;
+      selectedFiles.splice(selectedFiles.indexOf(item),1);
+      if (item.thumbnail) URL.revokeObjectURL(item.thumbnail);
+      refreshFiles();
+      $('#error').hidden = true;
+    };
+    card.append(remove);
+    list.append(card);
   }
 }
+
+function clearFiles() {
+  for (const item of selectedFiles) if (item.thumbnail) URL.revokeObjectURL(item.thumbnail);
+  selectedFiles.length = 0;
+  refreshFiles();
+}
+
+function addFiles(files) {
+  const issues = new Set();
+  for (const file of files) {
+    const zip = /\.zip$/i.test(file.name);
+    if (!/\.(zip|png|jpe?g|webp)$/i.test(file.name) || !file.size) {
+      issues.add('Выберите непустые ZIP, PNG, JPEG или WebP.');
+    } else if (zip && selectedFiles.some(item => item.zip)) {
+      issues.add('Второй ZIP отправьте отдельным сообщением. Первый остался во вложениях.');
+    } else if (selectedFiles.length >= 10 || selectedFiles.reduce((n,item) => n + item.size,file.size) > 20 * 1048576) {
+      issues.add('Часть файлов не добавлена. Лимит сообщения — 10 файлов и 20 МБ суммарно.');
+    } else {
+      selectedFiles.push({ file,zip,name:file.name,size:file.size,thumbnail:zip ? null : URL.createObjectURL(file) });
+    }
+  }
+  refreshFiles();
+  const list = $('#attachmentPreview');
+  list.scrollTop = list.scrollHeight;
+  $('#error').hidden = true;
+  if (issues.size) report(Error([...issues].join(' ')));
+}
 upload.onchange = () => {
-  if (upload.files.length && !loading) selectFile(upload.files[0]);
+  if (!loading) addFiles(Array.from(upload.files));
+  upload.value = '';
 };
-$('#clear').onclick = () => selectFile();
 
 const chatPanel = $('#chat');
 document.addEventListener('dragover', event => {
@@ -316,9 +348,7 @@ document.addEventListener('drop',event => {
   if (!event.dataTransfer.types.includes('Files')) return;
   event.preventDefault();
   if (showingLandings || loading || !chatPanel.contains(event.target)) return;
-  const files = event.dataTransfer.files;
-  if (files.length !== 1) return report(Error('Перетащите один файл'));
-  selectFile(files[0]);
+  addFiles(event.dataTransfer.files);
   $('textarea').focus();
 });
 
@@ -354,9 +384,9 @@ $('#composer').onsubmit = async event => {
   if (loading) return;
   loading = true;
   $('#error').hidden = true;
-  const prompt = $('textarea').value.trim() || (selectedFile ? 'Разбери структуру вложения и объясни, как оно устроено.' : '');
+  const prompt = $('textarea').value.trim() || (selectedFiles.length ? 'Изучи вложения и опиши их содержимое.' : '');
   const parent = version;
-  const question = userMessage(prompt,selectedFile);
+  const question = userMessage(prompt,selectedFiles);
   const pending = element('p','DeepSeek готовит ответ…','pending');
   $('#messages').append(question,pending);
   pending.scrollIntoView({ block:'nearest' });
@@ -365,15 +395,15 @@ $('#composer').onsubmit = async event => {
   generation = { task,controller };
   generating(true);
   try {
-    const file = await attachment(selectedFile?.file);
+    const files = await Promise.all(selectedFiles.map(item => attachment(item.file)));
     controller.signal.throwIfAborted();
-    const result = await request('/api/studio',{ chat, parent, prompt, file, task },controller.signal);
+    const result = await request('/api/studio',{ chat, parent, prompt, files, task },controller.signal);
     generation = null;
     $('#stop').hidden = true;
     chat = result.chat;
     turns = result.turns;
     $('#composer').reset();
-    selectFile();
+    clearFiles();
     const last = turns.at(-1);
     render(last.ready ? last.id : last.sourceId || parent);
     await sidebar();
