@@ -14,7 +14,7 @@
   <p id="loginStatus">Войдите, чтобы продолжить работу с лендингами</p>
   <a class="primary" href="/auth/opsvault/login">Войти через OpsVault</a>
 </section>
-<main hidden>
+<main hidden data-view="chat">
   <aside>
     <h1>ops<span>lands</span></h1>
     <button id="new" class="primary">＋ Новый чат</button>
@@ -26,7 +26,9 @@
   </aside>
   <section id="chat">
     <header><div id="studioTitle"><strong>Студия</strong>
-      <button id="prepareLanding" hidden>Проработать ленд</button></div><button id="model" title="Ключ OpenRouter"></button></header>
+      <button id="prepareLanding" hidden>Проработать ленд</button></div><button id="model" title="Ключ OpenRouter"></button>
+      <button id="showPreview" aria-controls="canvas" hidden>Предпросмотр →</button>
+    </header>
     <div id="landingFilters" hidden>
       <input type="search" id="landingSearch" aria-label="Поиск лендинга" placeholder="Название или имя ZIP">
       <select id="buyer" aria-label="Баер" hidden><option value="">Все баеры</option></select>
@@ -45,15 +47,22 @@
       </footer>
     </form>
   </section>
-  <section id="canvas">
+  <section id="canvas" aria-label="Предпросмотр" hidden>
+    <div id="divider" role="separator" aria-label="Ширина чата" aria-orientation="vertical" aria-controls="chat" tabindex="0" title="Потяните для изменения ширины. Двойной щелчок сбрасывает размер"></div>
     <header>
       <select id="versions" aria-label="Версия"></select>
       <a id="backToChat" hidden>В чат</a>
       <button id="size" aria-pressed="false">Телефон</button>
       <a id="open" target="_blank" rel="noopener">Открыть ↗</a>
       <button id="download" class="primary">Скачать ZIP</button>
+      <button id="expandPreview" aria-pressed="false" aria-label="На весь экран" title="На весь экран">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M2 8V2h6m4 0h6v6m0 4v6h-6m-4 0H2v-6"/>
+          <path d="M8 2v6H2m10-6v6h6M2 12h6v6m10-6h-6v6"/>
+        </svg>
+      </button>
+      <button id="hidePreview" title="Скрыть предпросмотр" aria-label="Скрыть предпросмотр">×</button>
     </header>
-    <div id="empty">Здесь появится предпросмотр первой версии</div>
     <iframe sandbox title="Предпросмотр лендинга" hidden></iframe>
   </section>
 </main>

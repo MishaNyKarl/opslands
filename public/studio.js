@@ -42,7 +42,88 @@ function isSource(id) {
     turns.some(turn => turn.sourceId === id);
 }
 
-function preview(id) {
+const main = $('main');
+const narrow = matchMedia('(max-width:700px)');
+const divider = $('#divider');
+const expand = $('#expandPreview');
+let collapsed = narrow.matches;
+
+function setView(view) {
+  const full = view === 'full';
+  main.dataset.view = view;
+  $('#canvas').hidden = view === 'chat';
+  $('#showPreview').hidden = !version || view !== 'chat';
+  expand.setAttribute('aria-pressed',String(full));
+  expand.title = full ? 'Свернуть (Esc)' : 'На весь экран';
+  expand.setAttribute('aria-label',expand.title);
+  if (!full && document.fullscreenElement === document.documentElement) {
+    document.exitFullscreen().catch(() => {});
+  }
+  if (view === 'split') updateDivider();
+}
+
+function reveal() {
+  collapsed = false;
+  setView('split');
+  $('#versions').focus();
+}
+
+$('#showPreview').onclick = reveal;
+$('#hidePreview').onclick = () => {
+  collapsed = true;
+  setView('chat');
+  $('#showPreview').focus();
+};
+expand.onclick = async () => {
+  if (main.dataset.view === 'full') return setView('split');
+  setView('full');
+  try { await document.documentElement.requestFullscreen(); }
+  catch { /* The full-window layout also works without browser fullscreen. */ }
+};
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && main.dataset.view === 'full') setView('split');
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented || $('dialog[open]')) return;
+  if (main.dataset.view === 'full') setView('split');
+  else if (main.dataset.view === 'split' && narrow.matches) $('#hidePreview').click();
+});
+
+function updateDivider() {
+  const width = Math.round($('#chat').getBoundingClientRect().width);
+  divider.setAttribute('aria-valuenow',String(width));
+  divider.setAttribute('aria-valuetext',width + ' пикселей');
+  divider.setAttribute('aria-valuemin','320');
+  divider.setAttribute('aria-valuemax',String(Math.round(main.clientWidth - $('#chat').offsetLeft - 320)));
+}
+function resizeChat(width) {
+  main.style.setProperty('--chat-width',width + 'px');
+  updateDivider();
+}
+divider.onpointerdown = event => {
+  if (event.button !== 0) return;
+  divider.setPointerCapture(event.pointerId);
+  main.classList.add('resizing');
+};
+divider.onpointermove = event => {
+  if (divider.hasPointerCapture(event.pointerId)) resizeChat(event.clientX - $('#chat').offsetLeft);
+};
+divider.onlostpointercapture = () => main.classList.remove('resizing');
+divider.ondblclick = () => {
+  main.style.removeProperty('--chat-width');
+  updateDivider();
+};
+divider.onkeydown = event => {
+  if (event.key === 'Enter') return divider.ondblclick();
+  if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
+  event.preventDefault();
+  resizeChat($('#chat').offsetWidth + (event.key === 'ArrowLeft' ? -32 : 32));
+};
+window.addEventListener('resize', () => {
+  if (main.dataset.view === 'split') updateDivider();
+});
+
+function preview(id, explicit = false) {
   const item = selectedGroup?.versions.find(item => item.id === id);
   $('#prepareLanding').hidden = !id || showingLandings;
   $('#download').hidden = Boolean(item?.entry);
@@ -50,18 +131,19 @@ function preview(id) {
   if (selectedGroup?.chat) $('#backToChat').href = '/?chat=' + selectedGroup.chat + '&version=' + id;
   version = id;
   $('#versions').value = id;
-  $('#canvas header').hidden = !id;
+  if (explicit) collapsed = false;
+  setView(!id || collapsed ? 'chat' : main.dataset.view === 'full' ? 'full' : 'split');
   $('#download').textContent = isProject(id) ? 'Скачать проект ZIP' : isSource(id) ? 'Скачать снимок ZIP' : 'Скачать ZIP';
   if (!showingLandings) {
     $('textarea').placeholder = isProject(id) ? 'Опишите правку кода или приложите фото…' : 'Задайте вопрос или опишите правку…';
   }
-  $('#empty').hidden = Boolean(id);
   $('iframe').hidden = !id;
   if (id) {
     $('#open').href = item?.entry
       ? '/preview/' + id + '/' + item.entry.split('/').map(encodeURIComponent).join('/')
       : '/api/studio/' + id + '/preview';
-    $('iframe').src = $('#open').href;
+    if ($('iframe').src !== $('#open').href) $('iframe').src = $('#open').href;
+    if (explicit && narrow.matches) $('#versions').focus();
   } else $('iframe').removeAttribute('src');
   for (const button of document.querySelectorAll('[data-version]')) {
     button.classList.toggle('selected', button.dataset.version === id);
@@ -84,7 +166,7 @@ function render(selected) {
     const label = 'Версия ' + numbers.size + (source ? ' · Исходник' : '');
     const button = element('button',label);
     button.dataset.version = id;
-    button.onclick = () => preview(id);
+    button.onclick = () => preview(id,true);
     messages.append(button);
     $('#versions').prepend(new Option(label,id));
   }
@@ -111,6 +193,7 @@ async function switchChat(id,selected) {
   loading = true;
   try {
     const result = id ? await request('/api/studio/' + id + '/history') : { turns:[] };
+    collapsed = narrow.matches && !selected;
     chat = id;
     turns = result.turns;
     $('#composer').reset();
@@ -277,7 +360,7 @@ $('#composer').onsubmit = async event => {
     generation = null;
     generating(false);
     loading = false;
-    $('textarea').focus();
+    if (main.dataset.view !== 'full' && !narrow.matches) $('textarea').focus();
   }
 };
 $('textarea').onkeydown = event => {
@@ -471,7 +554,6 @@ async function showLandings(admin) {
   $('#composer').hidden = true;
   $('#landingsLink').textContent = 'Вернуться в студию';
   $('#landingsLink').href = '/';
-  $('#empty').textContent = 'Выберите версию для просмотра';
   $('#landingFilters').hidden = false;
   preview('');
   const { groups } = await request('/api/studio/landings');
@@ -484,14 +566,14 @@ async function showLandings(admin) {
     for (const [id,name] of owners) buyer.add(new Option(name,id));
   }
 
-  function choose(group,item) {
+  function choose(group,item,explicit = false) {
     selectedGroup = group;
     const versions = $('#versions');
     versions.replaceChildren();
     for (const revision of group.versions) {
       versions.prepend(new Option('Версия ' + revision.number + (revision.source ? ' · Исходник' : ''),revision.id));
     }
-    preview(item.id);
+    preview(item.id,explicit);
   }
 
   function filter() {
@@ -515,7 +597,7 @@ async function showLandings(admin) {
           const button = element('button',label);
           button.dataset.version = item.id;
           button.append(element('small',new Date(item.created).toLocaleString('ru-RU',{ dateStyle:'short',timeStyle:'short' })));
-          button.onclick = () => choose(group,item);
+          button.onclick = () => choose(group,item,true);
           panel.append(button);
         }
         list.append(panel);
