@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OPSLands · Студия</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/studio.css">
+<script type="module" src="/studio.js"></script>
+</head>
+<body>
+<section id="login" hidden>
+  <h1>ops<span>lands</span></h1>
+  <p id="loginStatus">Войдите, чтобы продолжить работу с лендингами</p>
+  <a class="primary" href="/auth/opsvault/login">Войти через OpsVault</a>
+</section>
+<main hidden>
+  <aside>
+    <h1>ops<span>lands</span></h1>
+    <button id="new" class="primary">＋ Новый чат</button>
+    <nav aria-label="История чатов"></nav>
+    <a href="/library">Библиотека</a>
+    <a href="https://portalwiki.world/logs/" target="_blank" rel="noopener">Логи OpsVault ↗</a>
+    <button id="logout">Выйти</button>
+  </aside>
+  <section id="chat">
+    <header><strong>Студия</strong><button id="model" title="Ключ OpenRouter"></button></header>
+    <div id="messages" aria-live="polite"></div>
+    <form id="composer">
+      <textarea required maxlength="4000" rows="3" aria-label="Сообщение" placeholder="Опишите ленд или правку…"></textarea>
+      <footer>
+        <label class="file"><input type="file" accept=".zip,.png,.jpg,.jpeg,.webp"><span id="filename">＋ ZIP или скриншот</span></label>
+        <button type="button" id="clear" hidden aria-label="Убрать файл">×</button>
+        <button class="primary" id="send">Отправить ↑</button>
+      </footer>
+    </form>
+  </section>
+  <section id="canvas">
+    <header>
+      <select aria-label="Версия"></select>
+      <button id="size" aria-pressed="false">Телефон</button>
+      <a id="open" target="_blank" rel="noopener">Открыть ↗</a>
+      <button id="download" class="primary">Скачать ZIP</button>
+    </header>
+    <div id="empty">Здесь появится предпросмотр первой версии</div>
+    <iframe sandbox title="Предпросмотр лендинга" hidden></iframe>
+  </section>
+</main>
+<dialog>
+  <form id="export">
+    <h2>Lemonad · <span id="revision"></span></h2>
+    <label>ID оффера<input required name="offer" maxlength="128" autocomplete="off"></label>
+    <p>Распакуйте ZIP в отдельную папку сайта с PHP 8.2+ и cURL. Для отправки заявок задайте в окружении PHP <code>LEMONAD_TOKEN</code>.</p>
+    <p>Скачайте персональный файл из <a href="https://portalwiki.world/logs/" target="_blank" rel="noopener">логов OpsVault ↗</a> вне публичной папки сайта. Задайте его абсолютный путь в <code>OPSVAULT_LOG_FILE</code>.</p>
+    <footer><button type="button" id="close">Отмена</button><button class="primary">Скачать ZIP</button></footer>
+  </form>
+</dialog>
+<dialog id="credentials">
+  <form id="keyForm" autocomplete="off">
+    <h2>OpenRouter</h2>
+    <p id="keyStatus"></p>
+    <label>API-ключ<input type="password" name="key" autocomplete="off" required maxlength="262"></label>
+    <p>Ключ хранится в памяти сервера до выхода, перезапуска или истечения 8 часов. Расходы списываются с вашего баланса.</p>
+    <footer><button type="button" id="cancelKey">Отмена</button><button type="button" id="forget">Удалить ключ</button><button class="primary">Подключить</button></footer>
+  </form>
+</dialog>
+<div id="error" role="alert" hidden></div>
+</body></html>

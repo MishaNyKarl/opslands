@@ -1,3 +1,4 @@
+import { studio, renderPage, exportPage } from './lib/studio.mjs';
 import http from 'node:http';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +31,12 @@ const all = kind => db.prepare('SELECT payload FROM records WHERE kind=?').all(k
 const get = (kind, id) => { const row = db.prepare('SELECT payload FROM records WHERE kind=? AND id=?').get(kind, id); if (!row) throw new Error('Запись не найдена'); return JSON.parse(row.payload); };
 const save = (kind, record) => db.prepare('INSERT OR REPLACE INTO records VALUES (?,?,?)').run(kind, record.id, JSON.stringify(record));
 const remove = (kind, id) => db.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind, id);
+const chats = studio(db);
+const sessionKeys = new Map();
+function forgetKey(session) {
+  clearTimeout(sessionKeys.get(session.id)?.timer);
+  sessionKeys.delete(session.id);
+}
 const auth = authStore({ all, get, save, remove, db });
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS sso_identity ON records(json_extract(payload,'$.sso.issuer'),json_extract(payload,'$.sso.subject')) WHERE kind='user' AND json_extract(payload,'$.sso.subject') IS NOT NULL");
 const sso = ssoStore({ all, get, save, remove, db, auth });
@@ -107,9 +114,43 @@ const server = http.createServer(async (req, res) => {
     }
     if (user && (path.startsWith('/preview/') || path.startsWith('/api/') && path !== '/api/auth/logout')) { await sso.authorize(user, req, req.method !== 'GET'); req.opsUser = user; }
     if (path === '/api/auth/me' && req.method === 'GET') return json(res, { user: user ? { ...publicUser(user), sessionMode: req.opsSession.mode } : null, needsSetup: false, ssoEnabled: sso.enabled(), ssoJitEnabled: sso.jitEnabled(), revision: releaseRevision });
-    if (path === '/auth/opsvault/logout' && req.method === 'POST') { if (!user) return json(res, { error: 'Войдите в аккаунт' }, 401); await body(req); await sso.globalLogout(req, res, user); return json(res, { ok: true }); }
+    if (path === '/auth/opsvault/logout' && req.method === 'POST') { if (!user) return json(res, { error: 'Войдите в аккаунт' }, 401); await body(req); forgetKey(req.opsSession); await sso.globalLogout(req, res, user); return json(res, { ok: true }); }
     if ((path.startsWith('/api/') || path.startsWith('/preview/')) && !user) return json(res, { error: 'Войдите в учетную запись' }, 401);
-    if (path === '/api/auth/logout' && req.method === 'POST') { auth.logout(req, res); return json(res, { ok: true }); }
+    if (path === '/api/auth/logout' && req.method === 'POST') { forgetKey(req.opsSession); auth.logout(req, res); return json(res, { ok: true }); }
+    if (path === '/api/studio/key' && req.method === 'POST') {
+      const { key } = await body(req);
+      const session = req.opsSession;
+      if (key !== '' && (typeof key !== 'string' || !/^sk-or-[a-zA-Z0-9_-]{20,256}$/.test(key))) {
+        throw Error('Проверьте формат ключа OpenRouter');
+      }
+      forgetKey(session);
+      if (key) {
+        const timer = setTimeout(() => sessionKeys.delete(session.id), 8 * 3600000).unref();
+        sessionKeys.set(session.id, { key, timer });
+      }
+      return json(res, { ok:true });
+    }
+    if (path === '/api/studio' && req.method === 'GET') {
+      return json(res, { ...chats.list(user.id), personal:sessionKeys.has(req.opsSession.id) });
+    }
+    if (path === '/api/studio' && req.method === 'POST') return json(res, await chats.send(user.id, await body(req), sessionKeys.get(req.opsSession.id)?.key), 201);
+    const studioRoute = path.match(/^\/api\/studio\/([a-f0-9-]+)\/(history|preview|zip)$/);
+    if (studioRoute) {
+      const [, id, action] = studioRoute;
+      if (action === 'history' && req.method === 'GET') return json(res, { turns: chats.history(user.id, id) });
+      const row = chats.version(user.id, id);
+      res.setHeader('Cache-Control', 'no-store');
+      if (action === 'preview' && req.method === 'GET') {
+        res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'");
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(renderPage(row.page));
+      }
+      if (action === 'zip' && req.method === 'POST') {
+        const archive = exportPage(row, (await body(req)).offer);
+        res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="landing-' + id + '.zip"' });
+        return res.end(archive);
+      }
+    }
     if (path === '/api/adapt/config' && req.method === 'GET') return json(res, adaptations.config());
     if (path === '/api/adapt/inspect' && req.method === 'POST') return json(res, await adaptations.inspect(adaptationInput(user, await body(req))));
     if (path === '/api/adapt/jobs' && req.method === 'GET') return json(res, { jobs: adaptations.list(user) });
@@ -187,10 +228,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && /^\/fonts\/(space-grotesk|manrope)-(400|500|600|700)\.ttf$/.test(path)) {
       res.writeHead(200, { 'Content-Type': 'font/ttf' }); return res.end(readFileSync(join(root, 'public', path.slice(1))));
     }
-    if (req.method === 'GET' && ['/', '/app.js', '/icons.js', '/style.css', '/favicon.ico', '/favicon.svg', '/favicon.png', '/apple-touch-icon.png'].includes(path)) {
+    if (req.method === 'GET' && ['/', '/library', '/studio.js', '/studio.css', '/app.js', '/icons.js', '/style.css', '/favicon.ico', '/favicon.svg', '/favicon.png', '/apple-touch-icon.png'].includes(path)) {
       res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
-      const file = path === '/' ? 'index.html' : path.slice(1);
-      res.writeHead(200, { 'Content-Type': { 'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8', 'icons.js': 'text/javascript; charset=utf-8', 'style.css': 'text/css; charset=utf-8', 'favicon.svg': 'image/svg+xml', 'favicon.ico': 'image/vnd.microsoft.icon', 'favicon.png': 'image/png', 'apple-touch-icon.png': 'image/png' }[file] }); return res.end(readFileSync(join(root, 'public', file)));
+      const file = path === '/' ? 'studio.html' : path === '/library' ? 'index.html' : path.slice(1);
+      res.writeHead(200, { 'Content-Type': { 'studio.html': 'text/html; charset=utf-8', 'studio.js': 'text/javascript; charset=utf-8', 'studio.css': 'text/css; charset=utf-8', 'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8', 'icons.js': 'text/javascript; charset=utf-8', 'style.css': 'text/css; charset=utf-8', 'favicon.svg': 'image/svg+xml', 'favicon.ico': 'image/vnd.microsoft.icon', 'favicon.png': 'image/png', 'apple-touch-icon.png': 'image/png' }[file] }); return res.end(readFileSync(join(root, 'public', file)));
     }
     json(res, { error: 'Не найдено' }, 404);
   } catch (e) { json(res, { error: e.message }, e.status || (e.message === 'Запись не найдена' ? 404 : 400)); }
