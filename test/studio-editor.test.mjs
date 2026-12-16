@@ -146,7 +146,13 @@ test('multiple photos and a ZIP keep their order and separate contents after reo
   const source = reopened.version('owner',turn.sourceId).workspace;
   assert.deepEqual(Object.keys(source.files),['index.html']);
   await assert.rejects(editProject(source,[{ op:'photo',path:'x.png' }],[files[0].data,files[2].data],signal),/номер/);
-  await assert.rejects(chats.send('owner',{ prompt:'Архивы',files:[files[1],files[1]] },'FAKE_KEY'),/отдельным/);
+  const paired = await chats.send('owner',{ prompt:'Добавь оба фото по образцу',files:[...files,files[1]] },'FAKE_KEY');
+  const [withSample] = paired.turns;
+  assert.equal(withSample.attachments[1].primary,true);
+  assert.equal(withSample.attachments[3].sample,true);
+  const updated = chats.version('owner',withSample.id).workspace;
+  assert.equal(updated.files['cover.png'],result['cover.png']);
+  assert.equal(updated.files['footer.png'],result['footer.png']);
   db.close();
 });
 
